@@ -9,7 +9,3 @@ import {
   "moonbit-community/graphviz/layout/dot/label_metrics",
   "moonbitlang/core/string",
 } for "test"
-
-options(
-  "allow-experimental-packages": true,
-)

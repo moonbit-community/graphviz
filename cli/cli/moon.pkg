@@ -17,7 +17,3 @@ import {
   "moonbitlang/core/async",
   "moonbitlang/core/async/fs",
 } for "test"
-
-options(
-  "allow-experimental-packages": true,
-)
