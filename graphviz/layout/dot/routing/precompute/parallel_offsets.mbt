@@ -372,9 +372,9 @@ pub fn build_edge_parallel_offsets(
       }
     }
     let count = ids.length()
-    let dx = nodesep_pt * Double::from_int(count - 1) / 2.0
+    let dx = nodesep_pt * (count - 1).to_double() / 2.0
     for i in 0..<count {
-      let offset = dx - Double::from_int(i) * nodesep_pt
+      let offset = dx - i.to_double() * nodesep_pt
       // Concentrated cluster duplicates are ND_other copies of a live main
       // edge: dotsplines installs the main at -dx, then advances by Multisep.
       offsets[ids[i]] = if concentrate { -offset } else { offset }

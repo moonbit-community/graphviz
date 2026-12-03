@@ -322,8 +322,7 @@ fn add_flat_label_vnodes(
     let left_right = @node_primitives.node_right_pt(left, sizes)
     let right_left = @node_primitives.node_left_pt(right, sizes)
     let width = left_right + right_left
-    let base_minlen = Double::from_int(@edge_semantics.edge_minlen(edge)) *
-      nodesep_pt +
+    let base_minlen = @edge_semantics.edge_minlen(edge).to_double() * nodesep_pt +
       width
     if is_adjacent {
       let label_minlen = width + nodesep_pt + label_width
@@ -405,7 +404,7 @@ fn add_flat_label_vnodes(
     } else {
       0.5
     }
-    let m0 = Double::from_int(@edge_semantics.edge_minlen(edge)) *
+    let m0 = @edge_semantics.edge_minlen(edge).to_double() *
       nodesep_pt *
       m0_scale
     let minlen_left = @numeric.round_int(m0 + left_right + half_width)

@@ -739,7 +739,7 @@ fn same_rank_constraint_minlen(
 ) -> Int32 {
   let width = node_side_pt(left, sizes, false) +
     node_side_pt(right, sizes, true)
-  let minlen_value = Double::from_int(@edge_semantics.edge_minlen(edge)) *
+  let minlen_value = @edge_semantics.edge_minlen(edge).to_double() *
     (if has_edge_labels { 2.0 } else { 1.0 }) *
     nodesep_pt +
     width

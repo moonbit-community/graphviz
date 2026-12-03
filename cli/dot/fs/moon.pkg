@@ -1,10 +1,14 @@
 import {
   "moonbit-community/graphviz/cgraph",
   "moonbit-community/graphviz/dot",
-  "moonbitlang/async/fs" @async_fs,
+  "moonbitlang/core/async/fs" @async_fs,
   "moonbitlang/core/encoding/utf8",
 }
 
 import {
-  "moonbitlang/async",
+  "moonbitlang/core/async",
 } for "test"
+
+options(
+  "allow-experimental-packages": true,
+)

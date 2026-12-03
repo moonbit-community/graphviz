@@ -49,7 +49,7 @@ Performance/reliability mode:
 - cache auto-bypasses when `LOCAL_GUARD_PRISTINE=1` or `LOCAL_GUARD_TIMING=1`; set `LOCAL_GUARD_CACHE=0` to disable cache globally
 - cache key also includes guard tuning env overrides (`LOCAL_GUARD_FROZEN`, `LOCAL_GUARD_SUBMODULE_CHECK`, `LOCAL_GUARD_SUPPRESS_CLANG_EXIT_WARNING`, `LOCAL_GUARD_SANITIZE_DOT_ENV`, `MOON_TEST_JOBS`, `STRICT_PARITY_JOBS`, `CAPTURE_ENV_INVARIANCE_JOBS`, `DOT_WRITE_PARITY_ARTIFACTS`)
 - guard skips `git submodule update` when worktree `refs/graphviz` already matches staged gitlink (set `LOCAL_GUARD_SUBMODULE_CHECK=0` to always sync)
-- guard defaults to `--frozen` for moon commands when `.mooncakes` deps are available, and auto-falls back to non-frozen on failure (set `LOCAL_GUARD_FROZEN=0` to disable)
+- guard defaults to `--frozen` for moon commands and auto-falls back to non-frozen on failure (set `LOCAL_GUARD_FROZEN=0` to disable)
 - guard clears ambient `DOT_*` env vars before running checks (except `DOT_WRITE_PARITY_ARTIFACTS`; set `LOCAL_GUARD_SANITIZE_DOT_ENV=0` to keep caller DOT env)
 - parity tests only persist snapshot artifacts for mismatches by default; set `DOT_WRITE_PARITY_ARTIFACTS=1` to force writing all parity outputs under `target/render/*`
 - set `STRICT_PARITY_JOBS` to tune full-corpus strict parity checker parallelism (defaults to `MOON_TEST_JOBS`)

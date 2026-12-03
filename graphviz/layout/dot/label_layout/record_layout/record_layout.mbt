@@ -169,7 +169,7 @@ fn record_axis_sizes(
         let before = (i.to_double() * inc).trunc().to_int()
         let after = ((i + 1).to_double() * inc).trunc().to_int()
         let amt = after - before
-        axis_sizes[i] = axis_sizes[i] + Double::from_int(amt)
+        axis_sizes[i] = axis_sizes[i] + amt.to_double()
       }
     }
   }

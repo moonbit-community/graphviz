@@ -719,9 +719,9 @@ fn write_svg_gradient_definition(
       pretty,
     )
   }
-  let last = Double::from_int(stops.length() - 1)
+  let last = (stops.length() - 1).to_double()
   for i in 0..<stops.length() {
-    let offset = Double::from_int(i) / last
+    let offset = i.to_double() / last
     write_line(
       sb,
       "<stop offset=\"\{format_double(offset)}\" style=\"stop-color:\{stops[i]};stop-opacity:1.;\"/>",
@@ -3667,7 +3667,7 @@ fn record_layout_nodes(
         let before = (i.to_double() * inc).trunc().to_int()
         let after = ((i + 1).to_double() * inc).trunc().to_int()
         let amt = after - before
-        axis_sizes[i] = axis_sizes[i] + Double::from_int(amt)
+        axis_sizes[i] = axis_sizes[i] + amt.to_double()
       }
     }
   }

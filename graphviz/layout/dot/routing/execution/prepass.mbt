@@ -124,9 +124,9 @@ fn collect_flat_adjacent_beziers(
       tx + (hx - tx) * 2.0 / 3.0,
       ty + (hy - ty) * 2.0 / 3.0,
     )
-    let denom = if count > 1 { Double::from_int(count - 1) } else { 1.0 }
+    let denom = if count > 1 { (count - 1).to_double() } else { 1.0 }
     for i in 0..<count {
-      let frac = Double::from_int(i) / denom
+      let frac = i.to_double() / denom
       let offset = -span / 2.0 + span * frac
       let shift = @edge_spline.point(perp_x * offset, perp_y * offset)
       let edge = group_edges[i]

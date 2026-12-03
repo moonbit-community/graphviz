@@ -220,7 +220,7 @@ fn dot_weight(value : String?) -> Int32 {
   if prefix.has_prefix("-") && prefix.length() > 1 {
     return 0
   }
-  @string.parse_int(prefix[:], base=10) catch {
+  @string.parse_int(prefix[:], radix=10) catch {
     _ => 1
   }
 }

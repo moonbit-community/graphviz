@@ -517,7 +517,7 @@ async fn render_job_bytes(job : CliJob) -> Bytes {
   for i in 0..<graphs.length() {
     let graph = graphs[i]
     apply_attrs(graph, job)
-    out.write_bytes(render_graph_bytes(job, graph, i))
+    out.write_bytesview(render_graph_bytes(job, graph, i))
   }
   out.to_bytes()
 }
@@ -547,7 +547,7 @@ pub async fn run_cli(args : Array[String], program~ : String = "dot") -> String 
     CliAction::Render(job) =>
       match job.output {
         Some(path) => {
-          @fs.write_file(
+          @fs.write_binary(
             path,
             render_job_bytes(job),
             create_mode=@fs.CreateOrTruncate,
@@ -570,7 +570,7 @@ pub async fn run_cli_bytes(
     CliAction::Render(job) =>
       match job.output {
         Some(path) => {
-          @fs.write_file(
+          @fs.write_binary(
             path,
             render_job_bytes(job),
             create_mode=@fs.CreateOrTruncate,

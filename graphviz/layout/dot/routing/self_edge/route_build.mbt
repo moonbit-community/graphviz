@@ -135,7 +135,7 @@ fn self_edge_routes_top(input : TopSelfEdgeRoutesInput) -> Array[SelfEdgeRoute] 
   let point_pair = input.point_pair
   let self_edge_label_height_fn = input.self_edge_label_height_fn
   let cnt = edges.length()
-  let cnt_f = Double::from_int(cnt)
+  let cnt_f = cnt.to_double()
   let stepx = max_double(nodesep_pt / 2.0 / cnt_f, 2.0)
   let stepy = sizey_param
   let np = base0.tail_pos
@@ -212,7 +212,7 @@ fn self_edge_routes_bottom(
   let point_pair = input.point_pair
   let self_edge_label_height_fn = input.self_edge_label_height_fn
   let cnt = edges.length()
-  let cnt_f = Double::from_int(cnt)
+  let cnt_f = cnt.to_double()
   let stepx = max_double(nodesep_pt / 2.0 / cnt_f, 2.0)
   let stepy = sizey_param
   let np = base0.tail_pos
@@ -315,7 +315,7 @@ fn self_edge_routes_horizontal_side(
   let to_right = input.to_right
   let self_edge_label_width_fn = input.self_edge_label_width_fn
   let cnt = edges.length()
-  let cnt_f = Double::from_int(cnt)
+  let cnt_f = cnt.to_double()
   let stepx = nodesep_pt
   let stepy = max_double(sizey_param / 2.0 / cnt_f, 2.0)
   let mut sgn = if tp.y >= hp.y { 1.0 } else { -1.0 }

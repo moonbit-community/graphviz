@@ -18,7 +18,7 @@ async fn main {
   }
   if output.length() > 0 {
     @stdio.stdout.write(output) catch {
-      err => fail("cli error: \{err}")
+      err => fail("cli error: \{(err : Error)}")
     }
   }
 }

@@ -1,8 +1,11 @@
 import {
   "moonbit-community/graphviz-cli/cli",
-  "moonbitlang/async",
-  "moonbitlang/async/stdio",
+  "moonbitlang/core/async/stdio",
   "moonbitlang/core/env",
 }
 
 pkgtype(kind: "executable")
+
+options(
+  "allow-experimental-packages": true,
+)

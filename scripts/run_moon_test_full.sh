@@ -20,10 +20,6 @@ emit_timing="${LOCAL_GUARD_TIMING:-0}"
 use_frozen="${LOCAL_GUARD_FROZEN:-1}"
 sanitize_dot_env="${LOCAL_GUARD_SANITIZE_DOT_ENV:-1}"
 script_args=("$@")
-has_cached_modules=0
-if [[ -f "${repo_root}/.mooncakes/moonbitlang/async/moon.mod" ]]; then
-  has_cached_modules=1
-fi
 
 run_step() {
   local label="$1"
@@ -42,7 +38,7 @@ run_moon_command_with_optional_frozen() {
   local fallback_label="$1"
   shift
   local cmd=("$@")
-  if [[ "${use_frozen}" == "1" && "${has_cached_modules}" == "1" ]]; then
+  if [[ "${use_frozen}" == "1" ]]; then
     if "${cmd[@]}" --frozen; then
       return
     fi

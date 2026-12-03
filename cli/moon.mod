@@ -4,7 +4,6 @@ version = "0.1.11"
 
 import {
   "moonbit-community/graphviz@0.1.11",
-  "moonbitlang/async@0.22.1",
 }
 
 repository = "https://github.com/moonbit-community/graphviz"

@@ -612,7 +612,7 @@ fn polygon_outline_vertices_for_shape(
   outline_pad_pt : Double,
 ) -> Array[@geom.Point] {
   let base_outline_pad = if peripheries > 1 {
-    POLY_GAP_PT * Double::from_int(peripheries - 1)
+    POLY_GAP_PT * (peripheries - 1).to_double()
   } else {
     0.0
   }

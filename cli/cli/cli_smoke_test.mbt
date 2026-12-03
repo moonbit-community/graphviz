@@ -6,16 +6,14 @@
 async fn with_cli_test_dir(f : async (String) -> Unit) -> Unit {
   @async.with_task_group() <| group => {
     let test_dir = @fs.tmpdir(prefix="graphviz-cli-test")
-    group.add_defer() <| () => {
-      @async.protect_from_cancel(() => @fs.rmdir(test_dir, recursive=true))
-    }
+    group.add_defer() <| () => { @fs.remove(test_dir, recursive=true) }
     f(test_dir)
   }
 }
 
 ///|
 async fn write_input(path : String, contents : String) -> Unit {
-  @fs.write_file(path, contents, create_mode=@fs.CreateOrTruncate)
+  @fs.write_text(path, contents, create_mode=@fs.CreateOrTruncate)
 }
 
 ///|
@@ -41,7 +39,7 @@ async test "cli smoke writes output file" {
     let out_path = "\{test_dir}/out.svg"
     let stdout = @cli.run_cli(["-Tsvg", "-o", out_path, input_path])
     assert_eq(stdout, "")
-    let svg_out = @fs.read_file(out_path).text()
+    let svg_out = @fs.read_text(out_path)
     assert_true(svg_out.contains("<svg"))
   })
 }

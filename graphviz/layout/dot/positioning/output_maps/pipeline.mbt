@@ -178,13 +178,13 @@ fn vnode_positions_from_edges(
     if span <= 0 {
       continue
     }
-    let span_f = Double::from_int(span)
+    let span_f = span.to_double()
     for vnode in vnodes {
       let vnode_rank = match vnode_ranks.get(vnode) {
         Some(value) => value
         None => continue
       }
-      let t = Double::from_int(vnode_rank - low_rank) / span_f
+      let t = (vnode_rank - low_rank).to_double() / span_f
       let pos_x = low_pos + (high_pos - low_pos) * t
       let pos_y = rank_y.get(vnode_rank).unwrap_or_default()
       positions[vnode] = { x: pos_x, y: pos_y, }

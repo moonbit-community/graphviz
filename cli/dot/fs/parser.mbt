@@ -4,7 +4,7 @@
 
 ///|
 async fn decode_dot_file(path : String) -> (String, Bool) {
-  let bytes = try @async_fs.read_file(path).binary() catch {
+  let bytes = try @async_fs.read_binary(path) catch {
     err =>
       raise @dot.DotParseError::InvalidSyntax(
         pos={ line: 1, column: 1, offset: 0, },
@@ -17,7 +17,7 @@ async fn decode_dot_file(path : String) -> (String, Bool) {
   let src = try @utf8.decode(bytes) catch {
     _ => {
       used_latin1_fallback = true
-      let buf = Buffer(size_hint=bytes.length() * 2)
+      let buf = Buffer(capacity=bytes.length() * 2)
       for b in bytes {
         let value = b.to_int()
         if value < 0x80 {
