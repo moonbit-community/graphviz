@@ -9,7 +9,3 @@ import {
   "moonbit-community/graphviz/geom",
   "moonbitlang/core/string",
 } for "test"
-
-options(
-  "allow-experimental-packages": true,
-)

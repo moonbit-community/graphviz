@@ -5,7 +5,3 @@ import {
 }
 
 pkgtype(kind: "executable")
-
-options(
-  "allow-experimental-packages": true,
-)
