@@ -520,7 +520,7 @@ fn node_size_and_label_space(
           if attrs.peripheries > 1 {
             let extra = PERIPHERY_GAP_PT *
               2.0 *
-              Double::from_int(attrs.peripheries - 1)
+              (attrs.peripheries - 1).to_double()
             polygon_width_pt = polygon_width_pt + extra
             polygon_height_pt = polygon_height_pt + extra
           }
@@ -537,7 +537,7 @@ fn node_size_and_label_space(
           polygon_height_pt = polygon_vertices.bbox_height_pt
           if attrs.peripheries > 1 && polygon_vertices.vertices.length() > 0 {
             let outline_pad_pt = PERIPHERY_GAP_PT *
-              Double::from_int(attrs.peripheries - 1)
+              (attrs.peripheries - 1).to_double()
             let expanded_vertices = polygon_outline_for_size(
               polygon_vertices.vertices,
               outline_pad_pt,
@@ -575,10 +575,7 @@ fn node_size_and_label_space(
     if peripheries > 1 {
       // Graphviz parity: extra box peripheries expand the node bbox by GAP on
       // both axes for each additional periphery (shapes.c poly_init).
-      let gap_in = PERIPHERY_GAP_PT *
-        2.0 *
-        Double::from_int(peripheries - 1) /
-        72.0
+      let gap_in = PERIPHERY_GAP_PT * 2.0 * (peripheries - 1).to_double() / 72.0
       width_in = width_in + gap_in
       height_in = height_in + gap_in
     }
@@ -597,10 +594,7 @@ fn node_size_and_label_space(
       peripheries = 0
     }
     if peripheries > 1 {
-      let gap_in = PERIPHERY_GAP_PT *
-        2.0 *
-        Double::from_int(peripheries - 1) /
-        72.0
+      let gap_in = PERIPHERY_GAP_PT * 2.0 * (peripheries - 1).to_double() / 72.0
       width_in = width_in + gap_in
       height_in = height_in + gap_in
     }

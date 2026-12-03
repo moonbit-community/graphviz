@@ -8,7 +8,7 @@ The repository currently targets byte-for-byte compatibility with upstream Graph
 - `xdot`
 - `svg`
 
-This repository uses `moon.work` to connect two modules: `moonbit-community/graphviz`, a synchronous library with no external module dependencies, and `moonbit-community/graphviz-cli`, the native `dot`-style CLI. Only the CLI module depends on `moonbitlang/async`.
+The `moon.work` workspace includes `moonbit-community/graphviz`, a synchronous library, and `moonbit-community/graphviz-cli`, the native `dot`-style CLI. The CLI uses `moonbitlang/core/async` for asynchronous I/O.
 
 ## Status
 
@@ -26,7 +26,7 @@ The top-level parity contract is intentionally narrow: fixture expectations are 
 
 ## Requirements
 
-- [MoonBit](https://www.moonbitlang.com/) with the `moon` CLI
+- [MoonBit](https://www.moonbitlang.com/) 1.0 RC1 or later with the `moon` CLI
 - a native toolchain supported by `moon --target native`
 - Python 3 for some repository scripts
 - upstream Graphviz `14.1.1` when refreshing parity fixtures

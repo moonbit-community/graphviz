@@ -1,8 +1,8 @@
 # graphviz-cli
 
 `moonbit-community/graphviz-cli` is the native command-line frontend for
-`moonbit-community/graphviz`. It owns asynchronous I/O and depends on
-`moonbitlang/async`.
+`moonbit-community/graphviz`. It uses `moonbitlang/core/async` from the MoonBit
+1.0 RC1 toolchain for asynchronous I/O.
 
 From the repository root:
 

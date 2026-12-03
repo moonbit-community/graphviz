@@ -841,10 +841,10 @@ fn node_gradient_stops(node : @cgraph.Node) -> Array[@render.GradientStop]? {
   if stops.length() < 2 {
     return None
   }
-  let last = Double::from_int(stops.length() - 1)
+  let last = (stops.length() - 1).to_double()
   for i in 0..<stops.length() {
     let stop = stops[i]
-    stops[i] = { offset: Double::from_int(i) / last, color: stop.color, }
+    stops[i] = { offset: i.to_double() / last, color: stop.color, }
   }
   Some(stops)
 }
@@ -935,10 +935,10 @@ fn html_fill_gradient(
   if stops.length() < 2 {
     return None
   }
-  let last = Double::from_int(stops.length() - 1)
+  let last = (stops.length() - 1).to_double()
   for i in 0..<stops.length() {
     let stop = stops[i]
-    stops[i] = { offset: Double::from_int(i) / last, color: stop.color, }
+    stops[i] = { offset: i.to_double() / last, color: stop.color, }
   }
   let angle = gradient_angle.map_or(0.0, value => parse_double(value, 0.0))
   let style = @attrs.parse_style(style)
@@ -3234,7 +3234,7 @@ fn record_layout_nodes(
         let before = (i.to_double() * inc).trunc().to_int()
         let after = ((i + 1).to_double() * inc).trunc().to_int()
         let amt = after - before
-        axis_sizes[i] = axis_sizes[i] + Double::from_int(amt)
+        axis_sizes[i] = axis_sizes[i] + amt.to_double()
       }
     }
   }
@@ -6025,7 +6025,7 @@ fn latin1_token_bytes(token : BytesView) -> Bytes {
 ///|
 fn xdot_latin1_label_bytes(text : String) -> Bytes {
   let input = @utf8.encode(text, bom=false)
-  let out = Buffer(size_hint=input.length())
+  let out = Buffer(capacity=input.length())
   let mut index = 0
   while index < input.length() {
     if index + 6 <= input.length() &&
@@ -6067,7 +6067,7 @@ fn xdot_latin1_label_bytes(text : String) -> Bytes {
             end = end + 1
           }
           let token = input.exact_view(start~, end~)
-          out.write_bytes(latin1_token_bytes(token))
+          out.write_bytesview(latin1_token_bytes(token))
           if end < input.length() && input[end] == b'"' {
             out.write_byte(b'"')
             index = end + 1
@@ -6093,7 +6093,7 @@ fn xdot_latin1_label_bytes(text : String) -> Bytes {
           end = end + 1
         }
         let token = input.exact_view(start=index, end~)
-        out.write_bytes(latin1_token_bytes(token))
+        out.write_bytesview(latin1_token_bytes(token))
         index = end
         continue
       }
@@ -6168,10 +6168,10 @@ fn graph_fill_gradient(
   if stops.length() < 2 {
     return None
   }
-  let last = Double::from_int(stops.length() - 1)
+  let last = (stops.length() - 1).to_double()
   for i in 0..<stops.length() {
     let stop = stops[i]
-    stops[i] = { offset: Double::from_int(i) / last, color: stop.color, }
+    stops[i] = { offset: i.to_double() / last, color: stop.color, }
   }
   let gradient_angle = match inherited_graph_attr(graph, "gradientangle") {
     Some(value) => parse_double(value, 0.0)

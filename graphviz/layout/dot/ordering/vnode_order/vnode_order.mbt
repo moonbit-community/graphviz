@@ -269,9 +269,9 @@ pub fn build_vnode_order_keys(
     if span <= 0 {
       continue
     }
-    let span_f = Double::from_int(span)
-    let low_order_f = Double::from_int(low_order)
-    let high_order_f = Double::from_int(high_order)
+    let span_f = span.to_double()
+    let low_order_f = low_order.to_double()
+    let high_order_f = high_order.to_double()
     let same_order = low_order == high_order
     let internal = tail_cluster != "" &&
       head_cluster != "" &&
@@ -281,14 +281,14 @@ pub fn build_vnode_order_keys(
         (tail_cluster == "" && head_cluster != "") ||
         (tail_cluster != "" && head_cluster == "")
       )
-    let edge_offset = Double::from_int(current_idx) * 0.001
+    let edge_offset = current_idx.to_double() * 0.001
     let mut vnode_seq = 0
     for vnode in vnodes {
       let vnode_rank = match vnode_ranks.get(vnode) {
         Some(value) => value
         None => continue
       }
-      let t = Double::from_int(vnode_rank - low_rank) / span_f
+      let t = (vnode_rank - low_rank).to_double() / span_f
       let mut base_key = if same_order {
         // Graphviz parity: when tail/head orders match, vnodes precede
         // nodes with that order in the intermediate ranks.
@@ -300,8 +300,8 @@ pub fn build_vnode_order_keys(
         // Graphviz parity: edges crossing cluster boundaries from/to root
         // place vnodes after real nodes on the rank.
         let max_order = max_order_by_rank.get(vnode_rank).unwrap_or(-1)
-        let min_key = Double::from_int(max_order + 1)
-        let vnode_offset = Double::from_int(vnode_seq) * 0.000001
+        let min_key = (max_order + 1).to_double()
+        let vnode_offset = vnode_seq.to_double() * 0.000001
         if base_key < min_key {
           base_key = min_key + edge_offset + vnode_offset
         } else {

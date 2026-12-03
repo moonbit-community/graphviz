@@ -154,13 +154,13 @@ fn edge_polyline_points(input : EdgePolylinePointsInput) -> Array[@geom.Point] {
           } else {
             default_vnode_weight
           }
-          let span_f = Double::from_int(span)
+          let span_f = span.to_double()
           let push_point = (name : String) => {
             match vnode_positions.get(name) {
               Some(pos) =>
                 match vnode_ranks.get(name) {
                   Some(rank) => {
-                    let t_raw = Double::from_int(rank - tail_rank) / span_f
+                    let t_raw = (rank - tail_rank).to_double() / span_f
                     let t = if use_cluster_tuning &&
                       !is_dotted &&
                       head_anchor.x >= tail_anchor.x {

@@ -877,8 +877,8 @@ fn apply_remincross_floor(
       None => continue
     }
     let max_order = max_order_by_rank.get(rank).unwrap_or(-1)
-    let base = Double::from_int(max_order + 1)
-    let offset = Double::from_int(seq) * 0.000001
+    let base = (max_order + 1).to_double()
+    let offset = seq.to_double() * 0.000001
     let min_key = base + offset
     match keys.get(vnode) {
       Some(current) => if current < min_key { keys[vnode] = min_key }
