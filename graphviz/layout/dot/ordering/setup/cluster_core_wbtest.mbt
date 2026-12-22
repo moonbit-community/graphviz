@@ -30,7 +30,7 @@ test "build_cluster_core_metadata_for_ordering seeds orders and collects cluster
   let node_order : Map[String, Int32] = Map([])
 
   let metadata = build_cluster_core_metadata_for_ordering(
-    root, nodes, groups, ranks, node_order, false, true,
+    root, nodes, groups, ranks, node_order, false,
   )
 
   assert_true(metadata.has_clusters)
@@ -63,12 +63,12 @@ test "build_cluster_core_metadata_for_ordering seeds orders and collects cluster
 
   assert_eq(node_order.get("a"), Some(0))
   assert_eq(node_order.get("b"), Some(1))
-  assert_eq(node_order.get("c"), Some(7))
+  assert_eq(node_order.get("c"), Some(2))
   assert_true(node_order.get("d") is None)
 }
 
 ///|
-test "build_cluster_core_metadata_for_ordering respects graphviz_flip without cluster order base" {
+test "build_cluster_core_metadata_for_ordering respects graphviz_flip" {
   let root = @cgraph.Graph::new(@cgraph.GraphKind::Directed, strict=false)
   let cluster = root.subgraph(name="cluster_0")
   let a = cluster.node("a")
@@ -85,7 +85,7 @@ test "build_cluster_core_metadata_for_ordering respects graphviz_flip without cl
   let node_order : Map[String, Int32] = Map([])
 
   let metadata = build_cluster_core_metadata_for_ordering(
-    root, nodes, groups, ranks, node_order, true, false,
+    root, nodes, groups, ranks, node_order, true,
   )
 
   assert_true(metadata.has_clusters)

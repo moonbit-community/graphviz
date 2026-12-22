@@ -56,7 +56,6 @@ fn sample_layout_prep(
     splines: @layout_prep.SplinesMode::Spline,
     nodes,
     edges,
-    has_dotted_edges: false,
     has_port_edges,
     has_edge_labels: false,
     node_order: Map([]),

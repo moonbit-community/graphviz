@@ -163,10 +163,7 @@ fn build_regular_spline_layout(
     path_right_bound: layout_input.path_right_bound,
     ranksep_pt: layout_input.input.ranksep_pt,
     has_graph_edge_labels: layout_input.input.has_graph_edge_labels,
-    label_edge_counts: layout_input.input.label_edge_counts,
-    head_port_metrics: layout_input.input.head_port_metrics,
     routing_context: layout_input.input.routing_context,
-    enable_complex_tuning: layout_input.input.enable_complex_tuning,
   })
   let layout_spline_result = if install_base is Some(clip_base) &&
     spline_result.using_pathplan {

@@ -135,20 +135,9 @@ fn build_flat_rank_constraints(
 }
 
 ///|
-/// Graphviz parity: GD_nlist follows decompose DFS order over fast graph
-/// edges, with an optional creation-order reverse debug override.
+/// Graphviz parity: GD_nlist follows decompose DFS order over fast graph edges.
 fn build_gdnlist_order(class2_data : OrderingClass2Data) -> Array[String] {
-  if @env.get_env_var("DOT_DEBUG_GDNLIST_FROM_CREATION_REV") is Some(_) {
-    let reversed_creation_order : Array[String] = []
-    let mut creation_idx = class2_data.creation_order.length()
-    while creation_idx > 0 {
-      creation_idx = creation_idx - 1
-      reversed_creation_order.push(class2_data.creation_order[creation_idx])
-    }
-    reversed_creation_order
-  } else {
-    class2_data.nlist_order.copy()
-  }
+  class2_data.nlist_order.copy()
 }
 
 ///|

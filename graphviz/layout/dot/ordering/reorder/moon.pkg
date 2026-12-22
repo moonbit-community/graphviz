@@ -3,7 +3,6 @@ import {
   "moonbit-community/graphviz/layout/dot/edge_semantics",
   "moonbit-community/graphviz/layout/dot/rank_constraints",
   "moonbit-community/graphviz/cgraph",
-  "moonbitlang/core/env",
   "moonbit-community/graphviz/layout/dot/edge_identity",
   "moonbit-community/graphviz/layout/dot/node_geometry/node_primitives",
 }

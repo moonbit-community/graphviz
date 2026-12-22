@@ -637,7 +637,6 @@ pub(all) struct ConstraintSegmentPassInput {
   order_in_rank : Map[String, Int32]
   nodesep_pt : Double
   sizes : Map[String, @node_primitives.NodeSize]
-  skip_intercluster : Bool
   rank_adj_constraints : Map[String, ConstraintEdge]
   edge_has_mid_label : (@cgraph.Edge) -> Bool
   edge_degree_increment : (@cgraph.Edge) -> Int32
@@ -831,13 +830,6 @@ fn build_constraint_segment_pass(
         input.edge_tail,
         input.edge_head,
       )
-      let tail_cluster = input.cluster_keys.get(tail_name).unwrap_or_default()
-      let head_cluster = input.cluster_keys.get(head_name).unwrap_or_default()
-      if input.skip_intercluster &&
-        tail_cluster != head_cluster &&
-        (tail_cluster != "" || head_cluster != "") {
-        return ()
-      }
       match (input.ranks.get(tail_name), input.ranks.get(head_name)) {
         (Some(tail_rank), Some(head_rank)) =>
           if tail_name == head_name {
@@ -995,17 +987,6 @@ fn build_constraint_segment_pass(
     for _, indices in fast.outgoing {
       for index in indices {
         let edge = fast.edges[index]
-        if input.skip_intercluster {
-          let tail_cluster = input.cluster_keys
-            .get(edge.tail)
-            .unwrap_or_default()
-          let head_cluster = input.cluster_keys
-            .get(edge.head)
-            .unwrap_or_default()
-          if tail_cluster != head_cluster {
-            continue
-          }
-        }
         push_slack_segment(
           segments_by_tail,
           edge.tail,
@@ -1276,8 +1257,6 @@ fn build_constraint_graph(
   live_graph~ : @setup.ConcentrateFastGraph? = None,
 ) -> ConstraintGraphBuildOutput {
   let graph = @network_simplex.new_graph()
-  let skip_intercluster = @env.get_env_var("DOT_SKIP_INTERCLUSTER_XPOS")
-    is Some(_)
   let base_positions = compute_rank_positions(
     input.rank_keys,
     input.groups,
@@ -1316,7 +1295,6 @@ fn build_constraint_graph(
       order_in_rank: rank_constraint_seed.order_in_rank,
       nodesep_pt: input.nodesep_pt,
       sizes: input.sizes,
-      skip_intercluster,
       rank_adj_constraints,
       edge_has_mid_label: input.edge_has_mid_label,
       edge_degree_increment: input.edge_degree_increment,

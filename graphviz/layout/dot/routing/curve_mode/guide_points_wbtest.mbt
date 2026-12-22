@@ -16,8 +16,6 @@ test "edge_polyline_points expands flat labeled vnode points and preserves left-
     edge,
     tail_name: "a",
     head_name: "b",
-    tail_port: None,
-    head_port: None,
     tail_anchor: @edge_spline.point(0.0, 0.0),
     head_anchor: @edge_spline.point(20.0, 0.0),
     ranks: { "a": 0, "b": 0 },
@@ -26,13 +24,8 @@ test "edge_polyline_points expands flat labeled vnode points and preserves left-
     vnode_positions,
     rank_y: Map([]),
     rank_ht1: Map([]),
-    nodesep_pt: 12.0,
     label_width_pt: 4.0,
     label_height_pt: Some(8.0),
-    dotted_weight: 1.0,
-    use_cluster_tuning: false,
-    split_label: false,
-    same_local_cluster: true,
     default_vnode_weight: DEFAULT_VNODE_WEIGHT,
   })
 
@@ -45,7 +38,7 @@ test "edge_polyline_points expands flat labeled vnode points and preserves left-
 }
 
 ///|
-test "edge_polyline_points applies cluster-tuned interpolation on non-flat vnode ranks" {
+test "edge_polyline_points interpolates vnode positions on non-flat ranks" {
   let graph = @cgraph.Graph::new(@cgraph.GraphKind::Directed, strict=false)
   let edge = graph.edge(graph.node("a"), graph.node("b"))
 
@@ -65,8 +58,6 @@ test "edge_polyline_points applies cluster-tuned interpolation on non-flat vnode
     edge,
     tail_name: "a",
     head_name: "b",
-    tail_port: None,
-    head_port: None,
     tail_anchor: @edge_spline.point(0.0, 0.0),
     head_anchor: @edge_spline.point(20.0, 100.0),
     ranks: { "a": 0, "b": 2 },
@@ -75,19 +66,14 @@ test "edge_polyline_points applies cluster-tuned interpolation on non-flat vnode
     vnode_positions,
     rank_y,
     rank_ht1,
-    nodesep_pt: 12.0,
     label_width_pt: 6.0,
     label_height_pt: None,
-    dotted_weight: 1.0,
-    use_cluster_tuning: true,
-    split_label: false,
-    same_local_cluster: false,
     default_vnode_weight: DEFAULT_VNODE_WEIGHT,
   })
 
   assert_eq(points, [
     @edge_spline.point(0.0, 0.0),
-    @edge_spline.point(6.2, 53.0),
+    @edge_spline.point(8.0, 53.0),
     @edge_spline.point(20.0, 100.0),
   ])
 }

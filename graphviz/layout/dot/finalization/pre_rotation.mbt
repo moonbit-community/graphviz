@@ -188,15 +188,9 @@ fn apply_pre_rotation_layout_postprocess(
     root_padded.ratio_bbox,
     input.all_ranks.length() > 1,
   )
-  let adjusted = adjust_edge_labels_if_enabled(
-    text_context~,
-    layout,
-    input.nodesep_pt,
-    rankdir,
-  )
   let labeled = expand_layout_tree_bbox_for_edge_labels(
     text_context~,
-    adjusted,
+    layout,
     input.ranks,
     input.flat_label_edge_vnodes,
   )

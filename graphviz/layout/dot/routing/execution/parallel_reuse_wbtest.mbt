@@ -101,7 +101,6 @@ test "apply_regular_parallel_reuse_layouts writes sibling layouts only when thei
     spline_with_start_x(12.0),
     straight_bezier_points(),
     0.0,
-    false,
   )
   let regular_layout : RegularSplineLayoutResult = {
     edge_layout: build_layout_edge(edge_1, 12.0),

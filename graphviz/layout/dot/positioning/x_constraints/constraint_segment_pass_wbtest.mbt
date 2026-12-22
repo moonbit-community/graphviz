@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: EPL-2.0
 
 ///|
-test "build_constraint_segment_pass updates same-rank invis ordering constraints and skips intercluster edges" {
+test "build_constraint_segment_pass updates same-rank invis ordering constraints and keeps intercluster edges" {
   let graph = @cgraph.Graph::new(@cgraph.GraphKind::Directed, strict=false)
   graph.set_attr("ordering", "out")
   let a = graph.node("a")
@@ -53,7 +53,6 @@ test "build_constraint_segment_pass updates same-rank invis ordering constraints
       order_in_rank,
       nodesep_pt: 10.0,
       sizes: build_constraint_builder_test_sizes(),
-      skip_intercluster: true,
       rank_adj_constraints,
       edge_has_mid_label: _ => false,
       edge_degree_increment: _ => 1,
@@ -69,7 +68,7 @@ test "build_constraint_segment_pass updates same-rank invis ordering constraints
   assert_eq(merged.head, "b")
   assert_eq(merged.minlen, 30)
   assert_eq(merged.weight, 7)
-  assert_eq(output.flat_minlen_constraints.length(), 0)
+  assert_eq(output.flat_minlen_constraints.length(), 1)
   assert_eq(output.segments_by_tail.length(), 0)
 }
 
@@ -107,7 +106,6 @@ test "build_constraint_segment_pass adds synthetic ordering ports on same-rank l
       order_in_rank,
       nodesep_pt: 10.0,
       sizes: build_constraint_builder_test_sizes(),
-      skip_intercluster: false,
       rank_adj_constraints: Map([]),
       edge_has_mid_label: _ => true,
       edge_degree_increment: _ => 1,
@@ -173,7 +171,6 @@ test "descending chains use forward fast-edge tails and scale sparse weights" {
       order_in_rank: Map([]),
       nodesep_pt: 10.0,
       sizes: build_constraint_builder_test_sizes(),
-      skip_intercluster: false,
       rank_adj_constraints: Map([]),
       edge_has_mid_label: _ => false,
       edge_degree_increment: _ => 1,

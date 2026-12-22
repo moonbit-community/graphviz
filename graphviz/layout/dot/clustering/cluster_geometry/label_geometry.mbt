@@ -66,21 +66,3 @@ pub fn cluster_label_borders_for_xpos_constraints(
     None => (0.0, 0.0)
   }
 }
-
-///|
-pub fn expand_cluster_label_bbox_for_position_stage(
-  text_context~ : @text_layout.Context,
-  graph : @cgraph.Graph,
-  bbox : @geom.Rect,
-) -> @geom.Rect {
-  match @label_metrics.graph_label_metrics(text_context~, graph) {
-    Some(metrics) =>
-      @graph_label.expand_bbox_for_label(
-        bbox,
-        metrics.width_pt,
-        metrics.height_pt,
-        @graph_label.graph_label_loc(graph),
-      )
-    None => bbox
-  }
-}

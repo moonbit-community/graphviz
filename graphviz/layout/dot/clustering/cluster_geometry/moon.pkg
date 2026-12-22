@@ -5,7 +5,6 @@ import {
   "moonbit-community/graphviz/layout/dot/clustering/membership",
   "moonbit-community/graphviz/layout/dot/label_metrics",
   "moonbit-community/graphviz/cgraph",
-  "moonbit-community/graphviz/geom",
   "moonbit-community/graphviz/layout/dot/node_geometry/node_primitives",
   "moonbit-community/graphviz/layout/text" @text_layout,
 }

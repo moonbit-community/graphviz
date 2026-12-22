@@ -71,16 +71,3 @@ test "arrowhead inclusion respects edge dir and swap orientation" {
   assert_eq(route_include_arrowheads(true, false, false), (true, false))
   assert_eq(route_include_arrowheads(true, false, true), (false, true))
 }
-
-///|
-test "edge_style_is_dotted is gated by complex tuning and matches style case-insensitively" {
-  let graph = @cgraph.Graph::new(@cgraph.GraphKind::Directed, strict=false)
-  let dotted = graph.edge(graph.node("a"), graph.node("b"))
-  dotted.set_attr("style", "bold,DOTTED")
-  let solid = graph.edge(graph.node("c"), graph.node("d"))
-  solid.set_attr("style", "solid")
-
-  assert_false(edge_style_is_dotted(dotted, false))
-  assert_true(edge_style_is_dotted(dotted, true))
-  assert_false(edge_style_is_dotted(solid, true))
-}

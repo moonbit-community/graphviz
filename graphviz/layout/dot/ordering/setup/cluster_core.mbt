@@ -29,22 +29,19 @@ fn build_cluster_membership_maps(
 pub(all) struct ClusterNodeRankBounds {
   min_rank : Map[String, Int32]
   max_rank : Map[String, Int32]
-  first_order : Map[String, Int32]
 }
 
 ///|
-/// Graphviz parity: cluster min/max rank and first order are collected from
+/// Graphviz parity: cluster min/max rank bounds are collected from
 /// member node rank snapshots before clustered reorder setup.
 /// Do not change behavior without updating fixtures/tests.
 fn collect_cluster_rank_bounds(
   nodes : Array[@cgraph.Node],
   cluster_keys : Map[String, String],
   ranks : Map[String, Int32],
-  node_order : Map[String, Int32],
 ) -> ClusterNodeRankBounds {
   let cluster_min_rank : Map[String, Int32] = Map([])
   let cluster_max_rank : Map[String, Int32] = Map([])
-  let cluster_first_order : Map[String, Int32] = Map([])
   for node in nodes {
     let name = node.name()
     let cluster = cluster_keys.get(name).unwrap_or_default()
@@ -60,15 +57,8 @@ fn collect_cluster_rank_bounds(
       Some(current) => if rank > current { cluster_max_rank[cluster] = rank }
       None => cluster_max_rank[cluster] = rank
     }
-    if cluster_first_order.get(cluster) is None {
-      cluster_first_order[cluster] = node_order.get(name).unwrap_or_default()
-    }
   }
-  {
-    min_rank: cluster_min_rank,
-    max_rank: cluster_max_rank,
-    first_order: cluster_first_order,
-  }
+  { min_rank: cluster_min_rank, max_rank: cluster_max_rank, }
 }
 
 ///|
@@ -125,61 +115,6 @@ fn build_cluster_skeleton(
 }
 
 ///|
-/// Graphviz parity: optional cluster order base expansion follows the
-/// DOT_CLUSTER_ORDER_BASE debug path used for deterministic cluster spacing.
-/// Do not change behavior without updating fixtures/tests.
-fn apply_cluster_order_base(
-  nodes : Array[@cgraph.Node],
-  cluster_keys : Map[String, String],
-  cluster_min_rank : Map[String, Int32],
-  cluster_first_order : Map[String, Int32],
-  node_order : Map[String, Int32],
-  cluster_order_base_enabled : Bool,
-) -> Unit {
-  let cluster_order_list : Array[(String, Int32, Int32)] = []
-  for cluster, rank in cluster_min_rank {
-    let order = cluster_first_order.get(cluster).unwrap_or_default()
-    cluster_order_list.push((cluster, rank, order))
-  }
-  if cluster_order_list.length() <= 1 || !cluster_order_base_enabled {
-    return
-  }
-  cluster_order_list.sort_by((a, b) => {
-    let (_name_a, rank_a, order_a) = a
-    let (_name_b, rank_b, order_b) = b
-    if rank_a < rank_b {
-      -1
-    } else if rank_a > rank_b {
-      1
-    } else if order_a < order_b {
-      -1
-    } else if order_a > order_b {
-      1
-    } else {
-      0
-    }
-  })
-  let step = nodes.length() + 1
-  let cluster_order_base : Map[String, Int32] = Map([])
-  let mut base = 0
-  for entry in cluster_order_list {
-    let (cluster, _rank, _order) = entry
-    cluster_order_base[cluster] = base
-    base = base + step
-  }
-  for node in nodes {
-    let name = node.name()
-    let cluster = cluster_keys.get(name).unwrap_or_default()
-    if cluster == "" {
-      continue
-    }
-    let base_order = cluster_order_base.get(cluster).unwrap_or_default()
-    let inner = node_order.get(name).unwrap_or_default()
-    node_order[name] = base_order + inner
-  }
-}
-
-///|
 /// Graphviz parity: cluster core metadata payload keeps cluster ownership,
 /// rank bounds, traversal order, and parent mapping grouped for ordering setup.
 pub(all) struct ClusterCoreOrderingMetadata {
@@ -194,7 +129,7 @@ pub(all) struct ClusterCoreOrderingMetadata {
 }
 
 ///|
-/// Graphviz parity: cluster core metadata and node-order seeding/base expansion
+/// Graphviz parity: cluster core metadata and node-order seeding
 /// are collected before clustered ordering dispatch with Graphviz order intact.
 /// Do not change behavior without updating fixtures/tests.
 fn build_cluster_core_metadata_for_ordering(
@@ -204,7 +139,6 @@ fn build_cluster_core_metadata_for_ordering(
   ranks : Map[String, Int32],
   node_order : Map[String, Int32],
   graphviz_flip : Bool,
-  cluster_order_base_enabled : Bool,
 ) -> ClusterCoreOrderingMetadata {
   let has_clusters = @cluster_graph.graph_has_cluster(graph)
   let cluster_membership = build_cluster_membership_maps(nodes)
@@ -213,17 +147,13 @@ fn build_cluster_core_metadata_for_ordering(
   seed_cluster_node_order(nodes, cluster_keys, graphviz_flip, node_order)
   let cluster_skeleton = build_cluster_skeleton(groups, cluster_keys)
   let cluster_rank_bounds = collect_cluster_rank_bounds(
-    nodes, cluster_keys, ranks, node_order,
+    nodes, cluster_keys, ranks,
   )
   let cluster_min_rank = cluster_rank_bounds.min_rank
   let cluster_max_rank = cluster_rank_bounds.max_rank
-  let cluster_first_order = cluster_rank_bounds.first_order
   let cluster_order : Array[String] = []
   @membership.collect_cluster_names_order(graph, cluster_order)
   let cluster_parents = @cluster_graph.collect_cluster_graph_maps(graph).cluster_parents
-  apply_cluster_order_base(
-    nodes, cluster_keys, cluster_min_rank, cluster_first_order, node_order, cluster_order_base_enabled,
-  )
   {
     has_clusters,
     cluster_keys,

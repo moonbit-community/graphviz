@@ -34,22 +34,14 @@ test "pathplan side ports retain upstream no-clip decisions in route orientation
 }
 
 ///|
-test "finalize_edge_spline reverses output and applies dotted anchor bias" {
+test "finalize_edge_spline reverses output when swap_ends is set" {
   let graph = @cgraph.Graph::new(@cgraph.GraphKind::Directed, strict=false)
   let edge = graph.edge(graph.node("a"), graph.node("b"))
-  let base = build_emit_base(
-    edge,
-    swap_ends=true,
-    is_dotted=true,
-    same_outer_cluster=false,
-    out_tail_anchor=@edge_spline.point(0.0, 10.0),
-    out_head_anchor=@edge_spline.point(30.0, 20.0),
-  )
+  let base = build_emit_base(edge, swap_ends=true)
   let result = edge_spline_result_for_bezier(
     straight_spline_with_markers(),
     straight_bezier_points(),
     2.0,
-    true,
   )
 
   let spline = finalize_edge_spline(base, result)
@@ -57,8 +49,8 @@ test "finalize_edge_spline reverses output and applies dotted anchor bias" {
   assert_eq(spline.start, Some(@edge_spline.point(31.0, 0.0)))
   assert_eq(spline.end, Some(@edge_spline.point(-1.0, 0.0)))
   assert_point_close(spline.points[0], @edge_spline.point(30.0, 0.0))
-  assert_point_close(spline.points[1], @edge_spline.point(20.0, 7.0))
-  assert_point_close(spline.points[2], @edge_spline.point(10.0, 14.0))
+  assert_point_close(spline.points[1], @edge_spline.point(20.0, 0.0))
+  assert_point_close(spline.points[2], @edge_spline.point(10.0, 0.0))
   assert_point_close(spline.points[3], @edge_spline.point(0.0, 0.0))
 }
 
@@ -126,7 +118,6 @@ test "rebuild_spline_for_render keeps short raw beziers unchanged" {
     { start: None, end: None, points: raw_bezier, },
     raw_bezier,
     5.0,
-    false,
   )
 
   let rebuilt = rebuild_spline_for_render(base, original)
@@ -134,5 +125,4 @@ test "rebuild_spline_for_render keeps short raw beziers unchanged" {
   assert_eq(rebuilt.spline.points, raw_bezier)
   assert_eq(rebuilt.raw_bezier, raw_bezier)
   assert_eq(rebuilt.label_pad_boost, 5.0)
-  assert_false(rebuilt.apply_dotted_adjustment)
 }

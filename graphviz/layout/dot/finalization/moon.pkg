@@ -14,25 +14,23 @@ import {
   "moonbit-community/graphviz/layout/dot/rank_assignment/rank_heights",
   "moonbit-community/graphviz/layout/dot/positioning",
   "moonbit-community/graphviz/layout/dot/label_metrics",
-  "moonbit-community/graphviz/layout/dot/edge_label_metrics",
   "moonbit-community/graphviz/layout/dot/routing/edge_label",
   "moonbit-community/graphviz/layout/dot/routing/integration",
   "moonbit-community/graphviz/cgraph",
   "moonbit-community/graphviz/geom",
   "moonbitlang/core/math",
-  "moonbitlang/core/env",
   "moonbit-community/graphviz/layout/dot/node_geometry/node_primitives",
   "moonbit-community/graphviz/layout/dot/edge_semantics",
   "moonbit-community/graphviz/layout/dot/label_layout/label_attrs",
   "moonbit-community/graphviz/layout/dot/label_layout/record_layout",
   "moonbit-community/graphviz/layout/dot/label_layout/record_geometry",
   "moonbit-community/graphviz/layout/html" @html_label,
-  "moonbit-community/graphviz/layout/dot/runtime_flags",
   "moonbit-community/graphviz/layout/dot/finalization/xlabel",
   "moonbit-community/graphviz/layout/text" @text_layout,
 }
 
 import {
   "moonbitlang/core/test",
+  "moonbit-community/graphviz/layout/dot/edge_label_metrics",
   "moonbit-community/graphviz/text/heuristic",
 } for "wbtest"

@@ -47,16 +47,13 @@ test "build_flat_adjacent_layout propagates swap_ends to the final rendered spli
   )
   let base = build_emit_base(edge, swap_ends=true)
   let seen_pad = Ref(-1.0)
-  let seen_dotted = Ref(true)
 
   let layout = build_flat_adjacent_layout(base, straight_bezier_points(), input => {
     seen_pad.val = input.spline_result.label_pad_boost
-    seen_dotted.val = input.spline_result.apply_dotted_adjustment
     layout_edge(input.base.edge, input.spline)
   })
 
   assert_eq(seen_pad.val, 0.0)
-  assert_false(seen_dotted.val)
   let swapped_points = layout.splines[0].points
   let normal_points = normal.splines[0].points
   let last = normal_points.length() - 1
@@ -73,21 +70,17 @@ test "build_regular_bezier_layout reuses shared spline-result metadata and raw b
     straight_spline_with_markers(),
     straight_bezier_points(),
     5.0,
-    true,
   )
   let seen_pad = Ref(0.0)
-  let seen_dotted = Ref(false)
   let seen_raw = Ref(short_bezier_points())
 
   let layout = build_regular_bezier_layout(base, shared, input => {
     seen_pad.val = input.spline_result.label_pad_boost
-    seen_dotted.val = input.spline_result.apply_dotted_adjustment
     seen_raw.val = input.spline_result.raw_bezier
     layout_edge(input.base.edge, input.spline)
   })
 
   assert_eq(seen_pad.val, 5.0)
-  assert_true(seen_dotted.val)
   assert_eq(seen_raw.val, straight_bezier_points())
   assert_eq(layout.splines.length(), 1)
   assert_eq(layout.edge.id(), edge.id())

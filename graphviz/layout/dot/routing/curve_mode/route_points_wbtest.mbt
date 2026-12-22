@@ -3,23 +3,6 @@
 // SPDX-License-Identifier: EPL-2.0
 
 ///|
-test "curve_point_line_distance handles degenerate and projected segments" {
-  let degenerate = curve_point_line_distance(
-    @edge_spline.point(3.0, 4.0),
-    @edge_spline.point(0.0, 0.0),
-    @edge_spline.point(0.0, 0.0),
-  )
-  let projected = curve_point_line_distance(
-    @edge_spline.point(5.0, 4.0),
-    @edge_spline.point(0.0, 0.0),
-    @edge_spline.point(10.0, 0.0),
-  )
-
-  assert_eq(degenerate, 5.0)
-  assert_eq(projected, 4.0)
-}
-
-///|
 test "segment_intersects_rect ignores endpoint-only touches but detects true crossings" {
   let rect : @geom.Rect = { llx: 2.0, lly: 2.0, urx: 8.0, ury: 8.0, }
 
@@ -45,28 +28,6 @@ test "segment_intersects_rect ignores endpoint-only touches but detects true cro
   assert_true(crossing)
   assert_false(endpoint_touch)
   assert_false(outside)
-}
-
-///|
-test "simplify_polyline keeps bends above tolerance and drops near-collinear points" {
-  let points : Array[@geom.Point] = [
-    @edge_spline.point(0.0, 0.0),
-    @edge_spline.point(5.0, 0.2),
-    @edge_spline.point(10.0, 0.0),
-    @edge_spline.point(15.0, 5.0),
-    @edge_spline.point(20.0, 5.0),
-  ]
-
-  let simplified = simplify_polyline(points, 0.5)
-  let unchanged = simplify_polyline(points, 0.0)
-
-  assert_eq(simplified, [
-    @edge_spline.point(0.0, 0.0),
-    @edge_spline.point(10.0, 0.0),
-    @edge_spline.point(15.0, 5.0),
-    @edge_spline.point(20.0, 5.0),
-  ])
-  assert_eq(unchanged, points)
 }
 
 ///|

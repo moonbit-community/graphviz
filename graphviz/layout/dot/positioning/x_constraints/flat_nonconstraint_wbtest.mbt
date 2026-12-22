@@ -24,7 +24,6 @@ test "nonconstraint flat edges retain label-scaled horizontal minlen" {
         order_in_rank: { "a": 0, "b": 1, "c": 0 },
         nodesep_pt: 10.0,
         sizes: build_constraint_builder_test_sizes(),
-        skip_intercluster: false,
         rank_adj_constraints: {},
         edge_has_mid_label: edge => {
           edge.get_attr("label").unwrap_or_default() != ""

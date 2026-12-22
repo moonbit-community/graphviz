@@ -172,7 +172,6 @@ fn concentrated_segment_base(
     .unwrap_or(base.head_rank),
     vnodes: segment.vnodes,
     has_vnodes: segment.vnodes.length() > 0,
-    use_pathplan: true,
     // arrow_clip suppresses junction flags before swapEnds, not after it.
     route_include_tail: base.route_include_tail &&
     !(if base.swap_ends { head_virtual } else { tail_virtual }),

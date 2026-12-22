@@ -70,7 +70,6 @@ pub(all) struct LayoutPrep {
   splines : SplinesMode
   nodes : Array[@cgraph.Node]
   edges : Array[@cgraph.Edge]
-  has_dotted_edges : Bool
   has_port_edges : Bool
   has_edge_labels : Bool
   node_order : Map[String, Int32]

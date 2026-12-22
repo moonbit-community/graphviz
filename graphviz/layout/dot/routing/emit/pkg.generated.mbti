@@ -18,7 +18,7 @@ pub fn build_self_edge_layout(@routing.EdgeRouteBase, @routing.SelfEdgeRoute, (@
 
 pub fn edge_polyline_mode_spline(@routing.EdgeRouteBase, Bool) -> @geom.Spline
 
-pub fn edge_spline_result_for_bezier(@geom.Spline, Array[@geom.Point], Double, Bool) -> @routing.EdgeSplineResult
+pub fn edge_spline_result_for_bezier(@geom.Spline, Array[@geom.Point], Double) -> @routing.EdgeSplineResult
 
 pub fn finalize_edge_spline(@routing.EdgeRouteBase, @routing.EdgeSplineResult) -> @geom.Spline
 

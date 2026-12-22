@@ -92,14 +92,9 @@ fn build_route_base(
     is_flat_adjacent: false,
     vnodes,
     has_vnodes,
-    use_pathplan: false,
     route_include_tail: false,
     route_include_head: false,
     arrow_len_override: None,
-    is_dotted: false,
-    same_outer_cluster: true,
-    diff_local_cluster: false,
-    same_local_cluster: true,
     out_tail_anchor: tail_anchor,
     out_head_anchor: head_anchor,
     out_tail_clip: tail_anchor,
@@ -199,12 +194,6 @@ fn sample_regular_pass_input(
     nodesep_pt: 0.0,
     ranksep_pt: 0.0,
     has_graph_edge_labels: false,
-    label_edge_counts: Map([]),
-    head_port_metrics: {
-      head_port_counts: Map([]),
-      head_port_min_dist: Map([]),
-      head_port_max_dist: Map([]),
-    },
     routing_context: {
       concentrated_segments: {},
       concentrated_route_order: {},
@@ -222,6 +211,5 @@ fn sample_regular_pass_input(
       concentrated_ignored_edge_ids: Map([]),
       cluster_bboxes: Map([]),
     },
-    enable_complex_tuning: false,
   }
 }
