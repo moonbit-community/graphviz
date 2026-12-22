@@ -13,7 +13,6 @@ priv struct BezierLayoutSplineBuildInput {
   base : EdgeRouteBase
   raw_bezier : Array[@geom.Point]
   label_pad_boost : Double
-  apply_dotted_adjustment : Bool
   tail_swap : Bool
   head_swap : Bool
 }
@@ -29,7 +28,6 @@ fn build_bezier_layout_spline_result(
   let base = input.base
   let raw_bezier = input.raw_bezier
   let label_pad_boost = input.label_pad_boost
-  let apply_dotted_adjustment = input.apply_dotted_adjustment
   let tail_swap = input.tail_swap
   let head_swap = input.head_swap
   let spline = build_bezier_points_spline({
@@ -41,7 +39,7 @@ fn build_bezier_layout_spline_result(
     arrow_swapped: head_swap,
   })
   let spline_result = edge_spline_result_for_bezier(
-    spline, raw_bezier, label_pad_boost, apply_dotted_adjustment,
+    spline, raw_bezier, label_pad_boost,
   )
   let layout_spline_result = rebuild_spline_for_render(base, spline_result)
   let final_spline = finalize_edge_spline(base, layout_spline_result)
@@ -53,7 +51,6 @@ priv struct BezierLayoutEdgeBuildInput {
   base : EdgeRouteBase
   raw_bezier : Array[@geom.Point]
   label_pad_boost : Double
-  apply_dotted_adjustment : Bool
   tail_swap : Bool
   head_swap : Bool
   build_edge_layout_fn : EdgeLayoutBuilderFn
@@ -67,7 +64,6 @@ fn build_bezier_layout_edge(
     base: input.base,
     raw_bezier: input.raw_bezier,
     label_pad_boost: input.label_pad_boost,
-    apply_dotted_adjustment: input.apply_dotted_adjustment,
     tail_swap: input.tail_swap,
     head_swap: input.head_swap,
   })
@@ -90,7 +86,6 @@ pub fn build_self_edge_layout(
     base,
     raw_bezier: route.points,
     label_pad_boost: 0.0,
-    apply_dotted_adjustment: false,
     tail_swap: false,
     head_swap: false,
     build_edge_layout_fn,
@@ -123,7 +118,6 @@ pub fn build_flat_adjacent_layout(
     base,
     raw_bezier: bezier,
     label_pad_boost: 0.0,
-    apply_dotted_adjustment: false,
     tail_swap: base.swap_ends,
     head_swap: base.swap_ends,
     build_edge_layout_fn,
@@ -141,7 +135,6 @@ pub fn build_regular_bezier_layout(
     base,
     raw_bezier: shared_spline_result.raw_bezier,
     label_pad_boost: shared_spline_result.label_pad_boost,
-    apply_dotted_adjustment: shared_spline_result.apply_dotted_adjustment,
     tail_swap: base.swap_ends,
     head_swap: base.swap_ends,
     build_edge_layout_fn,

@@ -105,7 +105,6 @@ fn build_projection_result(
   })
   let position_output_maps = @output_maps.build_position_output_pipeline({
     has_clusters: pipeline.cluster_meta.has_clusters,
-    has_dotted_edges: pipeline.prep.has_dotted_edges,
     graph: pipeline.graph,
     nodes: pipeline.prep.nodes,
     edges: pipeline.prep.edges,
@@ -113,24 +112,9 @@ fn build_projection_result(
     x_positions: x_stage_output.x_positions,
     y_positions: y_position_data.y_positions,
     rank_y: y_position_data.rank_y,
-    cluster_keys: pipeline.cluster_meta.cluster_keys,
-    intercluster_keys: pipeline.cluster_meta.intercluster_keys,
-    nodesep_pt: pipeline.rank_heights.nodesep_pt,
-    has_edge_labels: pipeline.prep.has_edge_labels,
     use_vnodes_for_xpos: x_stage_output.use_vnodes_for_xpos,
     vnode_ranks: pipeline.ordering.vnode_info.vnode_ranks,
     edge_vnodes: pipeline.ordering.vnode_info.edge_vnodes,
-    cluster_rounding_enabled: @output_maps.cluster_rounding_enabled(),
-    vnode_clusters: pipeline.ordering.vnode_info.vnode_clusters,
-    sizes: pipeline.prep.sizes,
-    cluster_margin_pt_for: @clustering.cluster_margin_pt,
-    expand_cluster_label_bbox: (graph, bbox) => {
-      @cluster_geometry.expand_cluster_label_bbox_for_position_stage(
-        graph,
-        bbox,
-        text_context~,
-      )
-    },
   })
   {
     x_groups: x_stage_output.x_groups,

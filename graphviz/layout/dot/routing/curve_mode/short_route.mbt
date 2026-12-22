@@ -370,22 +370,6 @@ fn short_route_build_context(
 }
 
 ///|
-fn short_route_spec_for_adjusted_points(
-  adjusted : Array[@geom.Point],
-) -> ShortRouteBuildSpec {
-  {
-    detour_line_start: adjusted[0],
-    detour_line_end: adjusted[adjusted.length() - 1],
-    fallback_points: adjusted,
-    fallback_line_start: adjusted[0],
-    fallback_line_end: adjusted[adjusted.length() - 1],
-    tail_clip_enabled: true,
-    head_clip_enabled: true,
-    lr_detour_uses_x_axis: true,
-  }
-}
-
-///|
 pub(all) struct ShortRouteSpecFromAnchorInput {
   points : Array[@geom.Point]
   using_pathplan : Bool

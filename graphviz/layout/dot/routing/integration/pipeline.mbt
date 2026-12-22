@@ -85,10 +85,8 @@ pub(all) struct RoutingPrecomputeInput {
   cluster_meta : ClusterMetadata
   ordering : OrderingResult
   positions_state : PositionResult
-  label_ports_map : Map[String, Map[String, RecordPort]]
   cluster_bboxes : Map[String, @geom.Rect]
   sizes : Map[String, NodeSize]
-  enable_complex_tuning : Bool
   concentrate : Bool
 }
 
@@ -104,15 +102,6 @@ pub fn build_routing_precompute_data(
   input : RoutingPrecomputeInput,
 ) -> RoutingPrecomputeData {
   let prep = input.prep
-  let head_port_metrics = @precompute.build_dot_head_port_metrics(
-    text_context~,
-    prep.edges,
-    input.enable_complex_tuning,
-    input.positions_state.positions,
-    input.sizes,
-    prep.record_orientation,
-    input.label_ports_map,
-  )
   let pathplan_sizes = @ports.apply_self_edge_right_space(
     text_context~,
     prep.nodes,
@@ -142,7 +131,6 @@ pub fn build_routing_precompute_data(
       x_groups: input.positions_state.x_groups,
       ordered_groups_with_vnodes: input.ordering.ordered_groups_with_vnodes,
       ordered_groups: input.ordering.ordered_groups,
-      head_port_metrics,
       edge_tail: input.rank_data.edge_tail,
       edge_head: input.rank_data.edge_head,
       ranks: input.rank_data.ranks,
@@ -178,9 +166,6 @@ pub(all) struct RouteEdgesForDotInput {
   path_groups : Map[Int32, Array[String]]
   routing_context : @precompute.RoutingContext
   has_graph_edge_labels : Bool
-  label_edge_counts : Map[String, Int32]
-  head_port_metrics : @precompute.HeadPortMetrics
-  enable_complex_tuning : Bool
 }
 
 ///|
@@ -224,11 +209,8 @@ pub fn route_edges_for_dot(
     nodesep_pt: input.rank_heights.nodesep_pt,
     ranksep_pt: input.rank_heights.ranksep_pt,
     has_graph_edge_labels: input.has_graph_edge_labels,
-    label_edge_counts: input.label_edge_counts,
-    head_port_metrics: input.head_port_metrics,
     flat_label_edge_vnodes: input.routing_positions_state.flat_label_edge_vnodes,
     routing_context: input.routing_context,
-    enable_complex_tuning: input.enable_complex_tuning,
     use_spline_prepass: input.prep.splines == SplinesMode::Spline,
     spline_mode: match input.prep.splines {
       SplinesMode::None | SplinesMode::Polyline => 0
@@ -296,13 +278,9 @@ pub fn compute_dot_routing_stage(
   let ratio_sy = ratio_adjusted_data.ratio_sy
   let routing_cluster_bboxes = ratio_adjusted_data.cluster_bboxes
   let routing_positions_state = ratio_adjusted_data.positions_state
-  let label_edge_counts = @precompute.build_label_edge_counts(prep.edges, edge => {
-    @edge_label_metrics.edge_mid_label_text(edge) is Some(_)
-  })
   let has_graph_edge_labels = @edge_label_metrics.graph_has_edge_labels(
     prep.edges,
   )
-  let enable_complex_tuning = @precompute.complex_tuning_enabled()
   let precompute_data = build_routing_precompute_data(text_context~, {
     prep,
     rank_data,
@@ -310,13 +288,10 @@ pub fn compute_dot_routing_stage(
     cluster_meta,
     ordering,
     positions_state: routing_positions_state,
-    label_ports_map: ratio_adjusted_data.label_ports_map,
     cluster_bboxes: routing_cluster_bboxes,
     sizes: prep.sizes,
-    enable_complex_tuning,
     concentrate: graph_concentrate_enabled(graph),
   })
-  let head_port_metrics = precompute_data.head_port_metrics
   let path_groups = precompute_data.path_groups
   let bbox_sizes = precompute_data.pathplan_sizes
   let routing_context = precompute_data.routing_context
@@ -334,9 +309,6 @@ pub fn compute_dot_routing_stage(
     path_groups,
     routing_context,
     has_graph_edge_labels,
-    label_edge_counts,
-    head_port_metrics,
-    enable_complex_tuning,
   })
   let edges_out = if ratio_scaled {
     @scale_geometry.scale_edge_layout_output(

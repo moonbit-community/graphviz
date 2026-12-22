@@ -1744,11 +1744,7 @@ pub fn build_seeded_reorder_groups(
   // Graphviz parity: seed build_ranks from component-scoped walk,
   // matching decompose/install traversal used by remincross with
   // cluster-expanded flat constraints.
-  let seed_pass = if @env.get_env_var("DOT_SEED_PASS1") is Some(_) {
-    1
-  } else {
-    0
-  }
+  let seed_pass = 0
   let seeded_groups = build_component_rank_groups(
     build_context.order_rank_keys,
     build_context.order_groups,

@@ -15,9 +15,6 @@ type EdgeRouteBase = @routing.EdgeRouteBase
 type EdgeVnodeInfo = @setup.EdgeVnodeInfo
 
 ///|
-type HeadPortMetrics = @precompute.HeadPortMetrics
-
-///|
 type RoutingContext = @precompute.RoutingContext
 
 ///|

@@ -3,7 +3,6 @@ package "moonbit-community/graphviz/layout/dot/clustering/cluster_geometry"
 
 import {
   "moonbit-community/graphviz/cgraph",
-  "moonbit-community/graphviz/geom",
   "moonbit-community/graphviz/layout/dot/node_geometry/node_primitives",
   "moonbit-community/graphviz/layout/dot/rankdir",
   "moonbit-community/graphviz/layout/text",
@@ -11,8 +10,6 @@ import {
 
 // Values
 pub const CLUSTER_LABEL_PAD_PT : Double = 8.0
-
-pub fn adjust_cluster_positions(ClusterAlignmentInput) -> @geom.Rect?
 
 pub fn adjust_flip_rank_heights(FlipRankHeightsAdjustInput) -> Bool
 
@@ -26,21 +23,9 @@ pub fn cluster_label_width_with_pad_for_layout(text_context~ : @text.Context, @c
 
 pub fn compute_cluster_bbox_heights(ClusterBBoxHeightsInput) -> Map[String, ClusterBboxHeightPair]
 
-pub fn expand_cluster_label_bbox_for_position_stage(text_context~ : @text.Context, @cgraph.Graph, @geom.Rect) -> @geom.Rect
-
 // Errors
 
 // Types and methods
-pub(all) struct ClusterAlignmentInput {
-  graph : @cgraph.Graph
-  positions : Map[String, @geom.Point]
-  vnode_positions : Map[String, @geom.Point]
-  vnode_clusters : Map[String, String]
-  sizes : Map[String, @node_primitives.NodeSize]
-  cluster_margin_pt_for : (@cgraph.Graph) -> Double
-  expand_cluster_label_bbox : (@cgraph.Graph, @geom.Rect) -> @geom.Rect
-}
-
 pub(all) struct ClusterBBoxHeightsInput {
   graph : @cgraph.Graph
   ranks : Map[String, Int32]

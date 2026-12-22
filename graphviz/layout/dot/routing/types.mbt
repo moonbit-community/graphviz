@@ -6,9 +6,6 @@
 type RoutePortGeometry = @precompute.RoutePortGeometry
 
 ///|
-type HeadPortMetrics = @precompute.HeadPortMetrics
-
-///|
 type RoutingContext = @precompute.RoutingContext
 
 ///|
@@ -58,14 +55,9 @@ pub(all) struct EdgeRouteBase {
   is_flat_adjacent : Bool
   vnodes : Array[String]
   has_vnodes : Bool
-  use_pathplan : Bool
   route_include_tail : Bool
   route_include_head : Bool
   arrow_len_override : Double?
-  is_dotted : Bool
-  same_outer_cluster : Bool
-  diff_local_cluster : Bool
-  same_local_cluster : Bool
   out_tail_anchor : @geom.Point
   out_head_anchor : @geom.Point
   out_tail_clip : @geom.Point
@@ -138,8 +130,6 @@ pub(all) struct RouteBaseDeps {
     @geom.Point,
     @node_primitives.NodeSize,
   ) -> Int32
-  layout_port_offset : (@geom.Point, @rankdir.RankDir) -> @geom.Point
-  node_cluster_key : (@cgraph.Node) -> String
   node_local_cluster_key : (@cgraph.Node) -> String
 }
 
@@ -152,7 +142,6 @@ pub(all) struct EdgeSplineResult {
   pathplan_points : Array[@geom.Point]
   raw_bezier : Array[@geom.Point]
   pathplan_segments : Array[@routesplines.PathplanSegment]
-  apply_dotted_adjustment : Bool
 }
 
 ///|
@@ -246,10 +235,7 @@ pub(all) struct RegularPassInput {
   nodesep_pt : Double
   ranksep_pt : Double
   has_graph_edge_labels : Bool
-  label_edge_counts : Map[String, Int32]
-  head_port_metrics : HeadPortMetrics
   routing_context : RoutingContext
-  enable_complex_tuning : Bool
 }
 
 ///|
@@ -282,11 +268,8 @@ pub(all) struct RouteEdgesInput {
   nodesep_pt : Double
   ranksep_pt : Double
   has_graph_edge_labels : Bool
-  label_edge_counts : Map[String, Int32]
-  head_port_metrics : HeadPortMetrics
   flat_label_edge_vnodes : Map[String, String]
   routing_context : RoutingContext
-  enable_complex_tuning : Bool
   use_spline_prepass : Bool
   spline_mode : Int32
   base_cache : Map[Int32, EdgeRouteBase]
@@ -310,11 +293,8 @@ pub(all) struct RouteEdgesPipelineInput {
   nodesep_pt : Double
   ranksep_pt : Double
   has_graph_edge_labels : Bool
-  label_edge_counts : Map[String, Int32]
-  head_port_metrics : HeadPortMetrics
   flat_label_edge_vnodes : Map[String, String]
   routing_context : RoutingContext
-  enable_complex_tuning : Bool
   use_spline_prepass : Bool
   spline_mode : Int32
 }

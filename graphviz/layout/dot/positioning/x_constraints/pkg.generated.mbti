@@ -115,7 +115,6 @@ pub(all) struct ConstraintSegmentPassInput {
   order_in_rank : Map[String, Int32]
   nodesep_pt : Double
   sizes : Map[String, @node_primitives.NodeSize]
-  skip_intercluster : Bool
   rank_adj_constraints : Map[String, ConstraintEdge]
   edge_has_mid_label : (@cgraph.Edge) -> Bool
   edge_degree_increment : (@cgraph.Edge) -> Int32

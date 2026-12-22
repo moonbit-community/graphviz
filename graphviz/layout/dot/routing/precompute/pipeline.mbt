@@ -21,32 +21,9 @@ pub fn select_path_groups(
 }
 
 ///|
-/// Graphviz parity: label edge counts aligned to refs/graphviz/lib/dotgen/dotsplines.c (label spacing).
-/// Do not change behavior without updating fixtures/tests.
-pub fn build_label_edge_counts(
-  edges : Array[@cgraph.Edge],
-  has_mid_label : (@cgraph.Edge) -> Bool,
-) -> Map[String, Int32] {
-  let label_edge_counts : Map[String, Int32] = Map([])
-  for edge in edges {
-    if !has_mid_label(edge) {
-      continue
-    }
-    let tail = edge.tail().name()
-    let current = match label_edge_counts.get(tail) {
-      Some(value) => value
-      None => 0
-    }
-    label_edge_counts[tail] = current + 1
-  }
-  label_edge_counts
-}
-
-///|
-/// Graphviz parity: complex tuning toggle mirrors fixture gating for dotsplines heuristics.
-/// Do not change behavior without updating fixtures/tests.
-pub fn complex_tuning_enabled() -> Bool {
-  @runtime_flags.env_flag_enabled(@env.get_env_var("DOT_COMPLEX_TUNING"), false)
+pub(all) struct RoutePortGeometry {
+  center : @geom.Point
+  size : @node_primitives.NodeSize
 }
 
 ///|
@@ -58,7 +35,6 @@ pub(all) struct RoutingPrecomputePipelineInput {
   x_groups : Map[Int32, Array[String]]
   ordered_groups_with_vnodes : Map[Int32, Array[String]]
   ordered_groups : Map[Int32, Array[String]]
-  head_port_metrics : HeadPortMetrics
   edge_tail : Array[String]
   edge_head : Array[String]
   ranks : Map[String, Int32]
@@ -75,11 +51,10 @@ pub(all) struct RoutingPrecomputePipelineInput {
 }
 
 ///|
-/// Graphviz parity: routing precompute pipeline output keeps port metrics,
-/// selected path groups, self-edge-expanded bbox sizes, and assembled routing
-/// context for Stage E solve.
+/// Graphviz parity: routing precompute pipeline output keeps selected path
+/// groups, self-edge-expanded bbox sizes, and assembled routing context for
+/// Stage E solve.
 pub struct RoutingPrecomputePipelineOutput {
-  head_port_metrics : HeadPortMetrics
   path_groups : Map[Int32, Array[String]]
   pathplan_sizes : Map[String, @node_primitives.NodeSize]
   routing_context : RoutingContext
@@ -120,10 +95,5 @@ pub fn build_routing_precompute_pipeline(
     },
     live_graph~,
   )
-  {
-    head_port_metrics: input.head_port_metrics,
-    path_groups,
-    pathplan_sizes: input.pathplan_sizes,
-    routing_context,
-  }
+  { path_groups, pathplan_sizes: input.pathplan_sizes, routing_context, }
 }

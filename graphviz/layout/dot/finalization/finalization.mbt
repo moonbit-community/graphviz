@@ -70,7 +70,6 @@ priv struct FinalizeLayoutInput {
   rank_y : Map[Int32, Double]
   rank_ht1 : Map[Int32, Double]
   rank_ht2 : Map[Int32, Double]
-  nodesep_pt : Double
   flat_label_edge_vnodes : Map[String, String]
 }
 
@@ -99,7 +98,6 @@ fn build_finalize_layout_input_from_sources(
     rank_y: sources.positions_state.rank_y,
     rank_ht1: sources.positions_state.rank_ht1,
     rank_ht2: sources.positions_state.rank_ht2,
-    nodesep_pt: sources.rank_heights.nodesep_pt,
     flat_label_edge_vnodes: sources.positions_state.flat_label_edge_vnodes,
   }
 }

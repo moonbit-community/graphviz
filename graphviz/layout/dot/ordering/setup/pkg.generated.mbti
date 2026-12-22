@@ -79,7 +79,6 @@ pub(all) struct ClusterMembershipMaps {
 pub(all) struct ClusterNodeRankBounds {
   min_rank : Map[String, Int32]
   max_rank : Map[String, Int32]
-  first_order : Map[String, Int32]
 }
 
 pub(all) struct ConcentrateFastEdge {

@@ -65,21 +65,6 @@ fn route_include_arrowheads(
 }
 
 ///|
-fn edge_style_is_dotted(
-  edge : @cgraph.Edge,
-  enable_complex_tuning : Bool,
-) -> Bool {
-  if !enable_complex_tuning {
-    return false
-  }
-  let style_value = match edge.get_attr("style") {
-    Some(value) => value.to_lower()
-    None => ""
-  }
-  style_value.contains("dotted")
-}
-
-///|
 fn graphviz_mapbool_default_false(value : String) -> Bool {
   let trimmed = value.trim()
   if trimmed == "" {
@@ -188,7 +173,6 @@ fn build_edge_route_base(
   let positions = input.positions
   let rankdir = input.rankdir
   let layout_rankdir = input.layout_rankdir
-  let enable_complex_tuning = input.enable_complex_tuning
   let edge_vnodes = input.vnode_info.edge_vnodes
   let graph_kind = input.graph_kind
   let order_index = input.routing_context.order_index
@@ -311,7 +295,6 @@ fn build_edge_route_base(
   } else {
     false
   }
-  let has_cluster = tail_cluster_name != "" || head_cluster_name != ""
   let vnodes = match edge_vnodes.get(@edge_identity.edge_vnode_key(edge)) {
     Some(list) => list
     None => []
@@ -319,29 +302,6 @@ fn build_edge_route_base(
   let has_vnodes = vnodes.length() > 0
   let force_segmented = force_segmented_base ||
     (is_flat_edge && has_vnodes && mid_label_width_pt > 0.0)
-  let use_pathplan = @runtime_flags.env_flag_enabled(
-    @env.get_env_var("DOT_USE_PATHPLAN"),
-    true,
-  )
-  let allow_offset = !is_flat_edge &&
-    !has_cluster &&
-    !@edge_identity.port_is_explicit(tail_port) &&
-    !@edge_identity.port_is_explicit(head_port) &&
-    !use_pathplan
-  let (tail_offset, head_offset) = if allow_offset {
-    (
-      (route_base_deps.layout_port_offset)(
-        @edge_spline.point(0.0, -1.0),
-        layout_rankdir,
-      ),
-      (route_base_deps.layout_port_offset)(
-        @edge_spline.point(0.0, 1.0),
-        layout_rankdir,
-      ),
-    )
-  } else {
-    (@edge_spline.point(0.0, 0.0), @edge_spline.point(0.0, 0.0))
-  }
   let tail_cluster_bbox = cluster_bbox_if_named(
     cluster_bboxes, tail_cluster_name,
   )
@@ -400,8 +360,8 @@ fn build_edge_route_base(
     port_side_mask_from_anchor: route_base_deps.port_side_mask_from_anchor,
     port_side_for_edge: route_base_deps.port_side_for_edge,
   })
-  let tail_anchor0 = @edge_spline.point_add(tail_anchor_base, tail_offset)
-  let head_anchor0 = @edge_spline.point_add(head_anchor_base, head_offset)
+  let tail_anchor0 = tail_anchor_base
+  let head_anchor0 = head_anchor_base
   let self_edge = orig_tail_name == orig_head_name
   let tail_clip_center = tail_geometry.center
   let tail_clip_size = adjusted_self_edge_compass_clip_size(
@@ -578,12 +538,6 @@ fn build_edge_route_base(
   let (route_include_tail, route_include_head) = route_include_arrowheads(
     include_tail, include_head, swap_ends,
   )
-  let is_dotted = edge_style_is_dotted(edge, enable_complex_tuning)
-  let same_outer_cluster = (route_base_deps.node_cluster_key)(tail_node) ==
-    (route_base_deps.node_cluster_key)(head_node)
-  let diff_local_cluster = (route_base_deps.node_local_cluster_key)(tail_node) !=
-    (route_base_deps.node_local_cluster_key)(head_node)
-  let same_local_cluster = !diff_local_cluster
   {
     edge,
     parallel_offset,
@@ -630,14 +584,9 @@ fn build_edge_route_base(
     is_flat_adjacent,
     vnodes,
     has_vnodes,
-    use_pathplan,
     route_include_tail,
     route_include_head,
     arrow_len_override: None,
-    is_dotted,
-    same_outer_cluster,
-    diff_local_cluster,
-    same_local_cluster,
     out_tail_anchor,
     out_head_anchor,
     out_tail_clip,

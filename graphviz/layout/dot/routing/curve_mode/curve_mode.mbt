@@ -4,11 +4,6 @@
 
 ///|
 priv struct CurveModeRoutePrep {
-  label_pad_boost : Double
-  label_width_pt : Double
-  has_explicit_port : Bool
-  abs_dx : Double
-  split_label : Bool
   using_pathplan : Bool
   pathplan_boxes : Array[@geom.Rect]
   pathplan_points : Array[@geom.Point]
@@ -22,7 +17,6 @@ priv struct CurveModeRoutePrep {
 priv struct CurveModeSplineBuildResult {
   spline : @geom.Spline
   raw_bezier : Array[@geom.Point]
-  apply_dotted_adjustment : Bool
 }
 
 ///|
@@ -44,10 +38,7 @@ priv struct CurveModeRouteInput {
   path_right_bound : Double
   ranksep_pt : Double
   has_graph_edge_labels : Bool
-  label_edge_counts : Map[String, Int32]
-  head_port_metrics : HeadPortMetrics
   routing_context : RoutingContext
-  enable_complex_tuning : Bool
 }
 
 ///|
@@ -65,20 +56,10 @@ fn prepare_edge_curve_mode_route(
   }
   let has_explicit_port = @edge_identity.port_is_explicit(input.base.tail_port) ||
     @edge_identity.port_is_explicit(input.base.head_port)
-  let abs_dx = Double::abs(head_anchor.x - tail_anchor.x)
-  let split_label = input.enable_complex_tuning &&
-    label_width_pt > 0.0 &&
-    input.base.same_outer_cluster &&
-    input.base.diff_local_cluster &&
-    abs_dx > label_width_pt
-  let label_pad_boost = if split_label { input.nodesep_pt * 1.2 } else { 0.0 }
-  let dotted_weight = if input.enable_complex_tuning { 1.0 } else { 0.8 }
   let guide_points = edge_polyline_points({
     edge,
     tail_name: input.base.tail_name,
     head_name: input.base.head_name,
-    tail_port: input.base.tail_port,
-    head_port: input.base.head_port,
     tail_anchor,
     head_anchor,
     ranks: input.ranks,
@@ -87,13 +68,8 @@ fn prepare_edge_curve_mode_route(
     vnode_positions: input.vnode_positions,
     rank_y: input.rank_y,
     rank_ht1: input.rank_ht1,
-    nodesep_pt: input.nodesep_pt,
     label_width_pt,
     label_height_pt,
-    dotted_weight,
-    use_cluster_tuning: input.enable_complex_tuning,
-    split_label,
-    same_local_cluster: input.base.same_local_cluster,
     default_vnode_weight: DEFAULT_VNODE_WEIGHT,
   })
   let route_state = compute_pathplan_route_points({
@@ -121,14 +97,6 @@ fn prepare_edge_curve_mode_route(
     using_pathplan,
     nodesep_pt: input.nodesep_pt,
   })
-  let curve_offset_params = compute_curve_offset({
-    edge,
-    base: input.base,
-    head_port_metrics: input.head_port_metrics,
-    label_width_pt,
-    nodesep_pt: input.nodesep_pt,
-    enable_complex_tuning: input.enable_complex_tuning,
-  })
   let short_route_context = short_route_build_context({
     base: input.base,
     positions: input.positions,
@@ -144,15 +112,10 @@ fn prepare_edge_curve_mode_route(
     label_width_pt,
     nodesep_pt: input.nodesep_pt,
     force_segmented: input.base.force_segmented,
-    curve_offset: curve_offset_params.curve_offset,
-    curve_skew: curve_offset_params.curve_skew,
+    curve_offset: 0.0,
+    curve_skew: 1.0,
   })
   {
-    label_pad_boost,
-    label_width_pt,
-    has_explicit_port,
-    abs_dx,
-    split_label,
     using_pathplan,
     pathplan_boxes: route_state.pathplan_boxes,
     pathplan_points: route_state.pathplan_points,
@@ -177,56 +140,29 @@ fn curve_mode_result_for_short_route(
   {
     spline: short_route_spline.spline,
     raw_bezier: short_route_spline.raw_bezier,
-    apply_dotted_adjustment: false,
   }
 }
 
 ///|
-priv struct CurveModeSplineFromPreparedInput {
-  base : EdgeRouteBase
-  prepared : CurveModeRoutePrep
-  label_edge_counts : Map[String, Int32]
-  nodesep_pt : Double
-  enable_complex_tuning : Bool
-}
-
-///|
 fn build_curve_mode_spline_from_prepared_route(
-  input : CurveModeSplineFromPreparedInput,
+  base : EdgeRouteBase,
+  prepared : CurveModeRoutePrep,
 ) -> CurveModeSplineBuildResult {
-  let base = input.base
-  let prepared = input.prepared
-  let label_edge_counts = input.label_edge_counts
-  let nodesep_pt = input.nodesep_pt
-  let enable_complex_tuning = input.enable_complex_tuning
   let points = prepared.points
   if points.length() > 2 {
-    let adjusted = adjusted_curve_mode_points({
+    let multi_point_spline = build_multi_point_routed_spline({
       base,
-      prepared,
-      label_edge_counts,
-      nodesep_pt,
-      enable_complex_tuning,
+      adjusted: points,
+      using_pathplan: prepared.using_pathplan,
+      force_segmented: base.force_segmented,
+      pathplan_segments: prepared.pathplan_segments,
+      route_barriers: prepared.route_barriers,
+      tail_clip_enabled: base.tail_clip_enabled,
+      head_clip_enabled: base.head_clip_enabled,
     })
-    if adjusted.length() <= 2 {
-      let short_route_spec = short_route_spec_for_adjusted_points(adjusted)
-      curve_mode_result_for_short_route(base, prepared, short_route_spec)
-    } else {
-      let multi_point_spline = build_multi_point_routed_spline({
-        base,
-        adjusted,
-        using_pathplan: prepared.using_pathplan,
-        force_segmented: base.force_segmented,
-        pathplan_segments: prepared.pathplan_segments,
-        route_barriers: prepared.route_barriers,
-        tail_clip_enabled: base.tail_clip_enabled,
-        head_clip_enabled: base.head_clip_enabled,
-      })
-      {
-        spline: multi_point_spline.spline,
-        raw_bezier: multi_point_spline.raw_bezier,
-        apply_dotted_adjustment: true,
-      }
+    {
+      spline: multi_point_spline.spline,
+      raw_bezier: multi_point_spline.raw_bezier,
     }
   } else {
     let short_route_spec = short_route_spec_for_anchor_or_pathplan_points({
@@ -246,13 +182,10 @@ fn build_edge_curve_mode_result(
   input : CurveModeRouteInput,
 ) -> EdgeSplineResult {
   let prepared = prepare_edge_curve_mode_route(input)
-  let spline_result = build_curve_mode_spline_from_prepared_route({
-    base: input.base,
+  let spline_result = build_curve_mode_spline_from_prepared_route(
+    input.base,
     prepared,
-    label_edge_counts: input.label_edge_counts,
-    nodesep_pt: input.nodesep_pt,
-    enable_complex_tuning: input.enable_complex_tuning,
-  })
+  )
   let (pathplan_boxes, pathplan_segments) = finalize_pathplan_boxes_and_segments({
       base: input.base,
       using_pathplan: prepared.using_pathplan,
@@ -264,13 +197,12 @@ fn build_edge_curve_mode_result(
   )
   {
     spline: spline_result.spline,
-    label_pad_boost: prepared.label_pad_boost,
+    label_pad_boost: 0.0,
     using_pathplan: prepared.using_pathplan,
     pathplan_boxes,
     pathplan_points: prepared.pathplan_points,
     raw_bezier: spline_result.raw_bezier,
     pathplan_segments,
-    apply_dotted_adjustment: spline_result.apply_dotted_adjustment,
   }
 }
 
@@ -283,14 +215,12 @@ pub fn build_edge_spline(input : EdgeSplineBuildInput) -> EdgeSplineResult {
       @emit.edge_polyline_mode_spline(input.base, false),
       [],
       0.0,
-      false,
     )
   } else if input.spline_mode == 1 {
     @emit.edge_spline_result_for_bezier(
       @emit.edge_polyline_mode_spline(input.base, true),
       [],
       0.0,
-      false,
     )
   } else {
     build_edge_curve_mode_result({
@@ -309,10 +239,7 @@ pub fn build_edge_spline(input : EdgeSplineBuildInput) -> EdgeSplineResult {
       path_right_bound: input.path_right_bound,
       ranksep_pt: input.ranksep_pt,
       has_graph_edge_labels: input.has_graph_edge_labels,
-      label_edge_counts: input.label_edge_counts,
-      head_port_metrics: input.head_port_metrics,
       routing_context: input.routing_context,
-      enable_complex_tuning: input.enable_complex_tuning,
     })
   }
 }
@@ -337,82 +264,5 @@ pub(all) struct EdgeSplineBuildInput {
   path_right_bound : Double
   ranksep_pt : Double
   has_graph_edge_labels : Bool
-  label_edge_counts : Map[String, Int32]
-  head_port_metrics : HeadPortMetrics
   routing_context : RoutingContext
-  enable_complex_tuning : Bool
-}
-
-///|
-priv struct CurveOffsetParams {
-  curve_offset : Double
-  curve_skew : Double
-}
-
-///|
-priv struct CurveOffsetInput {
-  edge : @cgraph.Edge
-  base : EdgeRouteBase
-  head_port_metrics : HeadPortMetrics
-  label_width_pt : Double
-  nodesep_pt : Double
-  enable_complex_tuning : Bool
-}
-
-///|
-/// Graphviz parity: curve offset tuning aligned to refs/graphviz/lib/dotgen/dotsplines.c (fixtures).
-/// Do not change behavior without updating fixtures/tests.
-fn compute_curve_offset(input : CurveOffsetInput) -> CurveOffsetParams {
-  let edge = input.edge
-  let base = input.base
-  let head_port_metrics = input.head_port_metrics
-  let label_width_pt = input.label_width_pt
-  let nodesep_pt = input.nodesep_pt
-  let enable_complex_tuning = input.enable_complex_tuning
-  let mut curve_offset = 0.0
-  let mut curve_skew = 1.0
-  if enable_complex_tuning {
-    let head_port_key = @edge_identity.port_key(edge.head_port())
-    let key = if head_port_key == "" {
-      if @record_geometry.is_record_shape(edge.head()) {
-        base.orig_head_name
-      } else {
-        ""
-      }
-    } else {
-      "\{base.orig_head_name}:\{head_port_key}"
-    }
-    if key != "" {
-      let count = head_port_metrics.head_port_counts
-        .get(key)
-        .unwrap_or_default()
-      if count > 1 {
-        let dx = base.head_anchor.x - base.tail_anchor.x
-        let dy = base.head_anchor.y - base.tail_anchor.y
-        let dist = Double::sqrt(dx * dx + dy * dy)
-        let min_dist = match head_port_metrics.head_port_min_dist.get(key) {
-          Some(value) => value
-          None => dist
-        }
-        let max_dist = match head_port_metrics.head_port_max_dist.get(key) {
-          Some(value) => value
-          None => dist
-        }
-        let span = max_dist - min_dist
-        if span > 0.0 {
-          let t = (dist - min_dist) / span
-          let label_factor = if label_width_pt > 0.0 { 1.0 } else { 0.5 }
-          let port_scale = if head_port_key == "" { 0.6 } else { 0.6 }
-          curve_offset = nodesep_pt * t * t * label_factor * port_scale
-          if head_port_key != "" {
-            match base.layout_rankdir {
-              RankDir::TB | RankDir::BT => if dx < 0.0 { curve_skew = 0.5 }
-              RankDir::LR | RankDir::RL => if dy < 0.0 { curve_skew = 0.5 }
-            }
-          }
-        }
-      }
-    }
-  }
-  { curve_offset, curve_skew, }
 }

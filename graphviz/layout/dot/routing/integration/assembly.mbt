@@ -119,8 +119,6 @@ pub fn build_dot_route_base_deps(
         rankdir,
       )
     },
-    layout_port_offset: @port_geometry.layout_port_offset,
-    node_cluster_key: @membership.node_cluster_key,
     node_local_cluster_key: @membership.node_local_cluster_key,
   }
 }

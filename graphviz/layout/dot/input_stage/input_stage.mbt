@@ -62,35 +62,15 @@ priv struct PortOrderMetadataInput {
 }
 
 ///|
-priv struct EdgeFlags {
-  has_dotted_edges : Bool
-  has_port_edges : Bool
-}
-
-///|
-/// Graphviz parity: Stage A edge-flag scan preserves edge creation order while
-/// capturing dotted-style and explicit-port presence for downstream setup.
-/// Do not change behavior without updating fixtures/tests.
-fn scan_edge_flags(edges : Array[@cgraph.Edge]) -> EdgeFlags {
-  let mut has_dotted_edges = false
-  let mut has_port_edges = false
+/// Graphviz parity: Stage A port scan checks for explicit endpoint ports.
+fn has_explicit_port_edges(edges : Array[@cgraph.Edge]) -> Bool {
   for edge in edges {
-    match edge.get_attr("style") {
-      Some(value) =>
-        if value.to_lower().contains("dotted") {
-          has_dotted_edges = true
-        }
-      None => ()
-    }
-    if !has_port_edges {
-      let tail_port = @edge_identity.port_is_explicit(edge.tail_port())
-      let head_port = @edge_identity.port_is_explicit(edge.head_port())
-      if tail_port || head_port {
-        has_port_edges = true
-      }
+    if @edge_identity.port_is_explicit(edge.tail_port()) ||
+      @edge_identity.port_is_explicit(edge.head_port()) {
+      return true
     }
   }
-  { has_dotted_edges, has_port_edges, }
+  false
 }
 
 ///|
@@ -105,7 +85,7 @@ fn prepare_layout_inputs(
   let graph = input.graph
   let nodes = graph.nodes()
   let edges = graph.edges()
-  let edge_flags = scan_edge_flags(edges)
+  let has_port_edges = has_explicit_port_edges(edges)
   let has_edge_labels = @edge_label_metrics.graph_has_edge_labels(edges)
   let node_order = build_node_order(nodes, input.rankdir)
   let record_orientation = @layout_prep.record_layout_orientation(input.rankdir)
@@ -117,7 +97,7 @@ fn prepare_layout_inputs(
   )
   let port_order_metadata = build_port_order_metadata(text_context~, {
     rankdir: input.rankdir,
-    has_port_edges: edge_flags.has_port_edges,
+    has_port_edges,
     nodes,
     edges,
     output_sizes: size_maps.output_sizes,
@@ -130,8 +110,7 @@ fn prepare_layout_inputs(
     splines: input.splines,
     nodes,
     edges,
-    has_dotted_edges: edge_flags.has_dotted_edges,
-    has_port_edges: edge_flags.has_port_edges,
+    has_port_edges,
     has_edge_labels,
     node_order,
     record_orientation,

@@ -33,7 +33,6 @@ test "recover_pathplan_slack consumes segment vnodes in rank direction and only 
         vnodes: ["v1", "v2"],
       },
     ],
-    apply_dotted_adjustment: false,
   }
   let recover_key = recover_slack_key_for_edge(edge)
   let recover_edge_id_by_key : Map[String, Int32] = Map([])
@@ -114,7 +113,6 @@ test "recover_pathplan_slack falls back to limited pathplan boxes when segments 
     ],
     raw_bezier: straight_bezier_points(),
     pathplan_segments: [],
-    apply_dotted_adjustment: false,
   }
   let expected_boxes = @routesplines.limit_boxes_for_spline(
     spline_result.pathplan_boxes,

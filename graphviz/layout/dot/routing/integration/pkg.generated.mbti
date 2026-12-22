@@ -62,9 +62,6 @@ pub(all) struct RouteEdgesForDotInput {
   path_groups : Map[Int32, Array[String]]
   routing_context : @precompute.RoutingContext
   has_graph_edge_labels : Bool
-  label_edge_counts : Map[String, Int32]
-  head_port_metrics : @precompute.HeadPortMetrics
-  enable_complex_tuning : Bool
 }
 
 pub(all) struct RoutingPrecomputeInput {
@@ -74,10 +71,8 @@ pub(all) struct RoutingPrecomputeInput {
   cluster_meta : @setup.DotClusterMetadata
   ordering : @setup.OrderingResult
   positions_state : @positioning.PositionResult
-  label_ports_map : Map[String, Map[String, @record_geometry.RecordPort]]
   cluster_bboxes : Map[String, @geom.Rect]
   sizes : Map[String, @node_primitives.NodeSize]
-  enable_complex_tuning : Bool
   concentrate : Bool
 }
 

@@ -33,10 +33,7 @@ pub(all) struct EdgeSplineBuildInput {
   path_right_bound : Double
   ranksep_pt : Double
   has_graph_edge_labels : Bool
-  label_edge_counts : Map[String, Int32]
-  head_port_metrics : @precompute.HeadPortMetrics
   routing_context : @precompute.RoutingContext
-  enable_complex_tuning : Bool
 }
 
 pub(all) struct FlatDetourLookupContext {

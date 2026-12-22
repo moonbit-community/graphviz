@@ -2,24 +2,16 @@ import {
   "moonbit-community/graphviz/layout/dot/ordering/order_graph",
   "moonbit-community/graphviz/layout/dot/clustering/membership",
   "moonbit-community/graphviz/layout/dot/ordering/setup",
-  "moonbit-community/graphviz/layout/dot/layout_prep",
   "moonbit-community/graphviz/layout/dot/rank_groups",
-  "moonbit-community/graphviz/layout/dot/label_layout/port_geometry",
-  "moonbit-community/graphviz/layout/dot/node_geometry",
-  "moonbit-community/graphviz/layout/dot/label_layout/record_geometry",
   "moonbit-community/graphviz/layout/dot/edge_semantics",
   "moonbit-community/graphviz/layout/dot/routing/routesplines",
   "moonbit-community/graphviz/layout/dot/routing/edge_ops",
   "moonbit-community/graphviz/cgraph",
   "moonbit-community/graphviz/geom",
-  "moonbitlang/core/env",
   "moonbit-community/graphviz/layout/dot/edge_identity",
   "moonbit-community/graphviz/layout/dot/node_geometry/node_primitives",
-  "moonbit-community/graphviz/layout/dot/runtime_flags",
-  "moonbit-community/graphviz/layout/text" @text_layout,
 }
 
 import {
   "moonbitlang/core/test",
-  "moonbit-community/graphviz/text/heuristic",
 } for "wbtest"

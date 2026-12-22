@@ -3,143 +3,6 @@
 // SPDX-License-Identifier: EPL-2.0
 
 ///|
-/// Graphviz parity: intercluster x alignment gate uses DOT_INTERCLUSTER_ALIGN
-/// env parsing once, preserving Graphviz-compatible truthy/falsy semantics.
-fn intercluster_alignment_enabled() -> Bool {
-  @runtime_flags.env_flag_enabled(
-    @env.get_env_var("DOT_INTERCLUSTER_ALIGN"),
-    false,
-  )
-}
-
-///|
-/// Graphviz parity: cluster rounding gate uses DOT_ADJUST_CLUSTER_ROUNDING
-/// env parsing once, preserving Graphviz-compatible truthy/falsy semantics.
-pub fn cluster_rounding_enabled() -> Bool {
-  @runtime_flags.env_flag_enabled_nonempty(
-    @env.get_env_var("DOT_ADJUST_CLUSTER_ROUNDING"),
-  )
-}
-
-///|
-/// Graphviz parity: intercluster alignment payload keeps rank and cluster maps
-/// grouped so cross-cluster x-shift wiring remains explicit and stable.
-priv struct InterclusterAlignmentInput {
-  nodes : Array[@cgraph.Node]
-  edges : Array[@cgraph.Edge]
-  ranks : Map[String, Int32]
-  x_positions : Map[String, Double]
-  cluster_keys : Map[String, String]
-  intercluster_keys : Map[String, String]
-  nodesep_pt : Double
-  has_edge_labels : Bool
-}
-
-///|
-fn cluster_rank_key(cluster : String, rank : Int32) -> String {
-  "\{cluster}@\{rank}"
-}
-
-///|
-/// Graphviz parity: dotted-edge intercluster alignment follows dot rules for
-/// same-rank cluster groups that share a single external target.
-fn adjust_intercluster_alignment(input : InterclusterAlignmentInput) -> Unit {
-  let cluster_rank_nodes : Map[String, Array[String]] = Map([])
-  let cluster_rank_value : Map[String, Int32] = Map([])
-  for node in input.nodes {
-    let name = node.name()
-    let cluster = input.cluster_keys.get(name).unwrap_or_default()
-    if cluster == "" {
-      continue
-    }
-    let rank = match input.ranks.get(name) {
-      Some(value) => value
-      None => continue
-    }
-    let key = cluster_rank_key(cluster, rank)
-    cluster_rank_value[key] = rank
-    match cluster_rank_nodes.get(key) {
-      Some(list) => list.push(name)
-      None => cluster_rank_nodes[key] = [name]
-    }
-  }
-  let cluster_rank_targets : Map[String, Map[String, Bool]] = Map([])
-  for edge in input.edges {
-    let tail = edge.tail().name()
-    let head = edge.head().name()
-    let tail_cluster = input.intercluster_keys.get(tail).unwrap_or_default()
-    let head_cluster = input.intercluster_keys.get(head).unwrap_or_default()
-    if tail_cluster == "" || tail_cluster == head_cluster {
-      continue
-    }
-    let tail_rank = match input.ranks.get(tail) {
-      Some(value) => value
-      None => continue
-    }
-    let key = cluster_rank_key(tail_cluster, tail_rank)
-    match cluster_rank_targets.get(key) {
-      Some(targets) => targets[head] = true
-      None => {
-        let targets : Map[String, Bool] = Map([])
-        targets[head] = true
-        cluster_rank_targets[key] = targets
-      }
-    }
-  }
-  let eps = 0.01
-  for key, names in cluster_rank_nodes {
-    if names.length() < 2 {
-      continue
-    }
-    let targets = match cluster_rank_targets.get(key) {
-      Some(value) => value
-      None => continue
-    }
-    if targets.length() != 1 {
-      continue
-    }
-    let mut target_name = ""
-    for name, _ in targets {
-      target_name = name
-      break
-    }
-    let target_x = match input.x_positions.get(target_name) {
-      Some(value) => value
-      None => continue
-    }
-    let mut aligned = false
-    for name in names {
-      match input.x_positions.get(name) {
-        Some(value) =>
-          if Double::abs(value - target_x) <= eps {
-            aligned = true
-            break
-          }
-        None => ()
-      }
-    }
-    if !aligned {
-      continue
-    }
-    let rank = match cluster_rank_value.get(key) {
-      Some(value) => value
-      None => continue
-    }
-    let shift = @x_constraints.rank_nodesep_pt(
-      rank,
-      input.nodesep_pt,
-      input.has_edge_labels,
-    )
-    for name in names {
-      match input.x_positions.get(name) {
-        Some(value) => input.x_positions[name] = value - shift
-        None => ()
-      }
-    }
-  }
-}
-
-///|
 fn vnode_positions_from_edges(
   edges : Array[@cgraph.Edge],
   ranks : Map[String, Int32],
@@ -298,12 +161,10 @@ pub struct PositionOutputMaps {
 }
 
 ///|
-/// Graphviz parity: final output map source bundle keeps dotted-edge
-/// alignment, cluster-boundary capture, vnode projection, and cluster-rounding
-/// prerequisites grouped before one deterministic assembly pass.
-priv struct PositionOutputBuildSources {
+/// Graphviz parity: final output pipeline input keeps the base output-map
+/// source bundle grouped at one assembly boundary.
+pub(all) struct PositionOutputPipelineInput {
   has_clusters : Bool
-  has_dotted_edges : Bool
   graph : @cgraph.Graph
   nodes : Array[@cgraph.Node]
   edges : Array[@cgraph.Edge]
@@ -311,44 +172,26 @@ priv struct PositionOutputBuildSources {
   x_positions : Map[String, Double]
   y_positions : Map[String, Double]
   rank_y : Map[Int32, Double]
-  cluster_keys : Map[String, String]
-  intercluster_keys : Map[String, String]
-  nodesep_pt : Double
-  has_edge_labels : Bool
   use_vnodes_for_xpos : Bool
   vnode_ranks : Map[String, Int32]
   edge_vnodes : Map[String, Array[String]]
 }
 
 ///|
-/// Graphviz parity: final output map assembly keeps intercluster alignment,
-/// cluster boundary capture, and vnode projection order unchanged.
+/// Graphviz parity: final output pipeline keeps boundary capture and vnode
+/// projection in fixed order.
 /// Do not change behavior without updating fixtures/tests.
-fn build_position_output_maps_from_sources(
-  sources : PositionOutputBuildSources,
+pub fn build_position_output_pipeline(
+  input : PositionOutputPipelineInput,
 ) -> PositionOutputMaps {
-  if sources.has_clusters &&
-    sources.has_dotted_edges &&
-    intercluster_alignment_enabled() {
-    adjust_intercluster_alignment({
-      nodes: sources.nodes,
-      edges: sources.edges,
-      ranks: sources.ranks,
-      x_positions: sources.x_positions,
-      cluster_keys: sources.cluster_keys,
-      intercluster_keys: sources.intercluster_keys,
-      nodesep_pt: sources.nodesep_pt,
-      has_edge_labels: sources.has_edge_labels,
-    })
-  }
   // Graphviz parity: cluster x bounds are derived from ln/rn constraint nodes.
   let cluster_names : Map[String, Bool] = Map([])
-  if sources.has_clusters {
-    @cluster_graph.collect_cluster_names(sources.graph, cluster_names)
+  if input.has_clusters {
+    @cluster_graph.collect_cluster_names(input.graph, cluster_names)
   }
   let cluster_boundary_x = build_cluster_boundary_x({
-    has_clusters: sources.has_clusters && cluster_names.length() > 0,
-    x_positions: sources.x_positions,
+    has_clusters: input.has_clusters && cluster_names.length() > 0,
+    x_positions: input.x_positions,
     is_cluster_boundary: name => {
       @cluster_identity.is_cluster_boundary_name(name)
     },
@@ -361,25 +204,25 @@ fn build_position_output_maps_from_sources(
   })
   // Let the final bounding-box translation handle normalization, matching Graphviz.
   let vnode_positions = build_vnode_positions({
-    use_vnodes_for_xpos: sources.use_vnodes_for_xpos,
-    vnode_ranks: sources.vnode_ranks,
-    x_positions: sources.x_positions,
-    rank_y: sources.rank_y,
+    use_vnodes_for_xpos: input.use_vnodes_for_xpos,
+    vnode_ranks: input.vnode_ranks,
+    x_positions: input.x_positions,
+    rank_y: input.rank_y,
     fallback_fn: () => {
       vnode_positions_from_edges(
-        sources.edges,
-        sources.ranks,
-        sources.vnode_ranks,
-        sources.edge_vnodes,
-        sources.x_positions,
-        sources.rank_y,
+        input.edges,
+        input.ranks,
+        input.vnode_ranks,
+        input.edge_vnodes,
+        input.x_positions,
+        input.rank_y,
       )
     },
   })
   let positions = build_node_positions_map(
-    sources.nodes,
-    sources.x_positions,
-    sources.y_positions,
+    input.nodes,
+    input.x_positions,
+    input.y_positions,
   )
   {
     positions,
@@ -387,72 +230,4 @@ fn build_position_output_maps_from_sources(
     cluster_ln_x: cluster_boundary_x.cluster_ln_x,
     cluster_rn_x: cluster_boundary_x.cluster_rn_x,
   }
-}
-
-///|
-/// Graphviz parity: final output pipeline input keeps the base output-map
-/// source bundle plus optional cluster-rounding callbacks grouped at one
-/// assembly boundary.
-pub(all) struct PositionOutputPipelineInput {
-  has_clusters : Bool
-  has_dotted_edges : Bool
-  graph : @cgraph.Graph
-  nodes : Array[@cgraph.Node]
-  edges : Array[@cgraph.Edge]
-  ranks : Map[String, Int32]
-  x_positions : Map[String, Double]
-  y_positions : Map[String, Double]
-  rank_y : Map[Int32, Double]
-  cluster_keys : Map[String, String]
-  intercluster_keys : Map[String, String]
-  nodesep_pt : Double
-  has_edge_labels : Bool
-  use_vnodes_for_xpos : Bool
-  vnode_ranks : Map[String, Int32]
-  edge_vnodes : Map[String, Array[String]]
-  cluster_rounding_enabled : Bool
-  vnode_clusters : Map[String, String]
-  sizes : Map[String, @node_primitives.NodeSize]
-  cluster_margin_pt_for : (@cgraph.Graph) -> Double
-  expand_cluster_label_bbox : (@cgraph.Graph, @geom.Rect) -> @geom.Rect
-}
-
-///|
-/// Graphviz parity: final output pipeline keeps intercluster alignment,
-/// boundary capture, vnode projection, then optional cluster-rounding
-/// adjustment in fixed order.
-/// Do not change behavior without updating fixtures/tests.
-pub fn build_position_output_pipeline(
-  input : PositionOutputPipelineInput,
-) -> PositionOutputMaps {
-  let output_maps = build_position_output_maps_from_sources({
-    has_clusters: input.has_clusters,
-    has_dotted_edges: input.has_dotted_edges,
-    graph: input.graph,
-    nodes: input.nodes,
-    edges: input.edges,
-    ranks: input.ranks,
-    x_positions: input.x_positions,
-    y_positions: input.y_positions,
-    rank_y: input.rank_y,
-    cluster_keys: input.cluster_keys,
-    intercluster_keys: input.intercluster_keys,
-    nodesep_pt: input.nodesep_pt,
-    has_edge_labels: input.has_edge_labels,
-    use_vnodes_for_xpos: input.use_vnodes_for_xpos,
-    vnode_ranks: input.vnode_ranks,
-    edge_vnodes: input.edge_vnodes,
-  })
-  if input.has_clusters && input.cluster_rounding_enabled {
-    let _ = @cluster_geometry.adjust_cluster_positions({
-      graph: input.graph,
-      positions: output_maps.positions,
-      vnode_positions: output_maps.vnode_positions,
-      vnode_clusters: input.vnode_clusters,
-      sizes: input.sizes,
-      cluster_margin_pt_for: input.cluster_margin_pt_for,
-      expand_cluster_label_bbox: input.expand_cluster_label_bbox,
-    })
-  }
-  output_maps
 }

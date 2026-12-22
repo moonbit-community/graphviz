@@ -3,26 +3,6 @@
 // SPDX-License-Identifier: EPL-2.0
 
 ///|
-fn curve_point_line_distance(
-  point : @geom.Point,
-  a : @geom.Point,
-  b : @geom.Point,
-) -> Double {
-  let dx = b.x - a.x
-  let dy = b.y - a.y
-  if dx == 0.0 && dy == 0.0 {
-    let pdx = point.x - a.x
-    let pdy = point.y - a.y
-    return Double::sqrt(pdx * pdx + pdy * pdy)
-  }
-  let t = ((point.x - a.x) * dx + (point.y - a.y) * dy) / (dx * dx + dy * dy)
-  let proj = @geom.Point::{ x: a.x + t * dx, y: a.y + t * dy, }
-  let pdx = point.x - proj.x
-  let pdy = point.y - proj.y
-  Double::sqrt(pdx * pdx + pdy * pdy)
-}
-
-///|
 fn segment_intersects_rect(
   start : @geom.Point,
   end : @geom.Point,
@@ -80,53 +60,6 @@ fn segment_intersects_rect(
     return false
   }
   true
-}
-
-///|
-fn simplify_polyline(
-  points : Array[@geom.Point],
-  tol : Double,
-) -> Array[@geom.Point] {
-  if tol <= 0.0 || points.length() <= 2 {
-    return points
-  }
-  let last = points.length() - 1
-  let keep = Array::make(points.length(), false)
-  keep[0] = true
-  keep[last] = true
-  let stack : Array[(Int32, Int32)] = []
-  stack.push((0, last))
-  while stack.length() > 0 {
-    let top = stack.length() - 1
-    let (start, end) = stack[top]
-    let _ = stack.pop()
-    if end - start <= 1 {
-      continue
-    }
-    let mut max_dist = -1.0
-    let mut max_idx = -1
-    let start_point = points[start]
-    let end_point = points[end]
-    for i in (start + 1)..<end {
-      let dist = curve_point_line_distance(points[i], start_point, end_point)
-      if dist > max_dist {
-        max_dist = dist
-        max_idx = i
-      }
-    }
-    if max_idx != -1 && max_dist > tol {
-      keep[max_idx] = true
-      stack.push((start, max_idx))
-      stack.push((max_idx, end))
-    }
-  }
-  let out : Array[@geom.Point] = []
-  for i in 0..<points.length() {
-    if keep[i] {
-      out.push(points[i])
-    }
-  }
-  out
 }
 
 ///|
@@ -195,11 +128,8 @@ fn compute_pathplan_route_points(
   let mut pathplan_boxes : Array[@geom.Rect] = []
   let mut pathplan_points : Array[@geom.Point] = []
   let mut pathplan_segments : Array[@routesplines.PathplanSegment] = []
-  let (points, pathplan_used) = if input.base.use_pathplan &&
-    (
-      !input.base.is_flat_edge ||
-      (!input.base.is_flat_adjacent && input.base.mid_label_width_pt <= 0.0)
-    ) {
+  let (points, pathplan_used) = if !input.base.is_flat_edge ||
+    (!input.base.is_flat_adjacent && input.base.mid_label_width_pt <= 0.0) {
     // Graphviz parity: record_path port boxes narrow pathplan bounds (shapes.c).
     let tail_port_box : @geom.Rect? = if !input.base.tail_clip_enabled &&
       input.base.tail_sameport_group_size > 0 {
@@ -349,15 +279,6 @@ fn adjust_route_points(input : AdjustRoutePointsInput) -> Array[@geom.Point] {
       })
     }
   }
-  if base.is_dotted && !base.same_outer_cluster && !using_pathplan {
-    points = @edge_ops.adjust_intercluster_dots(
-      points,
-      base.tail_anchor,
-      base.head_anchor,
-      base.head_clip_size,
-      nodesep_pt,
-    )
-  }
   if has_explicit_port &&
     base.has_side_anchor &&
     points.length() <= 2 &&
@@ -384,56 +305,4 @@ fn adjust_route_points(input : AdjustRoutePointsInput) -> Array[@geom.Point] {
     points = kinked
   }
   points
-}
-
-///|
-priv struct AdjustedCurveModePointsInput {
-  base : EdgeRouteBase
-  prepared : CurveModeRoutePrep
-  label_edge_counts : Map[String, Int32]
-  nodesep_pt : Double
-  enable_complex_tuning : Bool
-}
-
-///|
-fn adjusted_curve_mode_points(
-  input : AdjustedCurveModePointsInput,
-) -> Array[@geom.Point] {
-  let base = input.base
-  let prepared = input.prepared
-  let label_edge_counts = input.label_edge_counts
-  let nodesep_pt = input.nodesep_pt
-  let enable_complex_tuning = input.enable_complex_tuning
-  let points = prepared.points
-  let simplify_tol = nodesep_pt * 0.8
-  let tail_label_edges = match label_edge_counts.get(base.orig_tail_name) {
-    Some(value) => value > 1
-    None => false
-  }
-  let keep_label_kink = prepared.label_width_pt > 0.0 &&
-    (
-      prepared.has_explicit_port ||
-      (
-        base.same_outer_cluster &&
-        (
-          prepared.abs_dx < nodesep_pt ||
-          (tail_label_edges && prepared.abs_dx < prepared.label_width_pt)
-        )
-      )
-    )
-  let simplified = if prepared.using_pathplan {
-    points
-  } else if enable_complex_tuning &&
-    base.has_vnodes &&
-    !prepared.split_label &&
-    !keep_label_kink {
-    simplify_polyline(points, simplify_tol)
-  } else {
-    points
-  }
-  if !prepared.using_pathplan && base.is_dotted && base.same_outer_cluster {
-    @edge_ops.adjust_intracluster_dots(simplified)
-  } else {
-    simplified
-  }
 }
