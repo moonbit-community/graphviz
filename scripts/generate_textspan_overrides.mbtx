@@ -238,5 +238,7 @@ fn main {
     }
   }
   @fs.write_text(output_path, out.to_string(), create_mode=CreateOrTruncate)
-  let _ = @process.run("moon", ["fmt", output_path], cwd=repo_root)
+  let _ = @process.run("moon", ["fmt", output_path], cwd=repo_root, accepted_exit_code=code => {
+    code == 0
+  })
 }

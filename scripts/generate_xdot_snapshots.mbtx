@@ -126,6 +126,7 @@ fn main {
       ["-Txdot", input_path],
       stdout=Collect,
       stderr=Inherit,
+      accepted_exit_code=code => code == 0,
     )
     @fs.write_binary(
       output_path,

@@ -515,6 +515,7 @@ async fn ensure_dot_bin(
     cwd=repo_root,
     stdout=Inherit,
     stderr=Inherit,
+    accepted_exit_code=code => code == 0,
   )
   if !@fs.exists(candidate) {
     fail("dot binary still missing after build: \{candidate}")

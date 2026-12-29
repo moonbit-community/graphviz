@@ -147,6 +147,7 @@ fn main {
     ["-C", repo_root, "write-tree"],
     stdout=Collect,
     stderr=Inherit,
+    accepted_exit_code=code => code == 0,
   )
   let tree_hash = tree_res.stdout_text().trim().to_owned()
   let moon_ver_res = @process.run(
@@ -189,6 +190,7 @@ fn main {
     ],
     stdout=Collect,
     stderr=Inherit,
+    accepted_exit_code=code => code == 0,
   )
   let guard_commit = commit_res.stdout_text().trim().to_owned()
   let _ = @process.run(
@@ -203,6 +205,7 @@ fn main {
     ["-C", repo_root, "worktree", "list", "--porcelain"],
     stdout=Collect,
     stderr=Inherit,
+    accepted_exit_code=code => code == 0,
   )
   let mut has_registered_worktree = false
   for raw_line in wt_list_res.stdout_text().split("\n") {
