@@ -1,0 +1,471 @@
+----
+import {
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/stdio",
+  "moonbitlang/core/env",
+  "moonbitlang/core/path",
+}
+----
+
+// Copyright (c) 2026 International Digital Economy Academy
+// This program is made available under the terms of the Eclipse Public License 2.0.
+// SPDX-License-Identifier: EPL-2.0
+
+///|
+let input_candidates : Array[String] = [
+  "refs/graphviz/graphs/directed/{case}.gv", "refs/graphviz/graphs/undirected/{case}.gv",
+  "tests/layout/dot/{case}.dot", "refs/graphviz/doc/dotguide/{case}.dot", "refs/graphviz/doc/infosrc/{case}.dot",
+  "refs/graphviz/doc/infosrc/{case}.gv", "refs/graphviz/doc/neato/{case}.dot", "refs/graphviz/contrib/prune/{case}.gv",
+  "refs/graphviz/contrib/dirgraph/{case}.dot", "refs/graphviz/contrib/java-dot/{case}.dot",
+  "refs/graphviz/tests/{case}.dot", "refs/graphviz/tests/graphs/{case}.gv", "refs/graphviz/tests/share/{case}.gv",
+  "refs/graphviz/tests/windows/{case}.gv", "refs/graphviz/tests/regression_tests/{case}.gv",
+  "refs/graphviz/tests/regression_tests/shapes/reference/{case}.gv", "refs/graphviz/tests/linux.x86/{case}.gv",
+  "refs/graphviz/tests/nshare/{case}.gv", "refs/graphviz/tests/linux.i386/{case}.gv",
+  "refs/graphviz/tests/macosx/{case}.gv",
+]
+
+///|
+let default_required_sentinel : Array[String] = [
+  "ldbxtried", "typeshar", "trapeziumlr", "unix2",
+]
+
+///|
+let input_candidate_globs : Array[(String, String)] = [
+  ("refs/graphviz/graphs/directed", ".gv"),
+  ("refs/graphviz/graphs/undirected", ".gv"),
+  ("refs/graphviz/doc/dotguide", ".dot"),
+  ("refs/graphviz/doc/infosrc", ".dot"),
+  ("refs/graphviz/doc/infosrc", ".gv"),
+  ("refs/graphviz/doc/neato", ".dot"),
+  ("refs/graphviz/contrib/prune", ".gv"),
+  ("refs/graphviz/contrib/dirgraph", ".dot"),
+  ("refs/graphviz/contrib/java-dot", ".dot"),
+]
+
+///|
+fn lex_compare(a : String, b : String) -> Int32 {
+  let n = if a.length() < b.length() { a.length() } else { b.length() }
+  for i in 0..<n {
+    let ca = a.code_unit_at(i).to_int()
+    let cb = b.code_unit_at(i).to_int()
+    if ca != cb {
+      return ca - cb
+    }
+  }
+  a.length() - b.length()
+}
+
+///|
+fn usage() -> String {
+  "usage: moon run scripts/check_strict_parity_case_lists.mbtx -- [--repo-root <path>] [--sentinel-file <path>] [--history-file <path>] [--required-sentinel <case>...] [--known-regression-file <path>] [--allowed-uncovered-file <path>]"
+}
+
+///|
+async fn infer_repo_root() -> String {
+  let args = @env.args()
+  if args.length() > 0 {
+    let exe = args[0]
+    match exe.rev_find("/_build/") {
+      Some(idx) => {
+        let script_dir = exe[:idx].to_owned()
+        let parent = @path.Path(script_dir).dirname().to_string()
+        if @fs.exists("\{parent}/moon.work") ||
+          @fs.exists("\{parent}/tests/layout/dot/cases.txt") {
+          return @fs.realpath(parent)
+        }
+      }
+      None => ()
+    }
+  }
+  let cwd = @env.current_dir().unwrap_or(".")
+  @fs.realpath(cwd)
+}
+
+///|
+fn resolve_repo_path(repo_root : String, p : String) -> String {
+  if @path.Path(p).is_absolute() {
+    p
+  } else {
+    "\{repo_root}/\{p}"
+  }
+}
+
+///|
+async fn load_case_names(
+  path : String,
+  allow_empty~ : Bool = false,
+) -> Array[String] {
+  let raw = @fs.read_text(path)
+  let names : Array[String] = []
+  let seen : Map[String, Bool] = Map([])
+  for raw_line in raw.split("\n") {
+    let line = raw_line.trim().to_owned()
+    if line.is_empty() || line.has_prefix("#") {
+      continue
+    }
+    if seen.contains(line) {
+      fail("duplicate case in \{path}: \{line}")
+    }
+    seen[line] = true
+    names.push(line)
+  }
+  if names.is_empty() && !allow_empty {
+    fail("empty case list: \{path}")
+  }
+  names
+}
+
+///|
+async fn is_file_with_exact_name(path_str : String) -> Bool {
+  if !@fs.exists(path_str) {
+    return false
+  }
+  let kind = @fs.kind(path_str) catch { _ => return false }
+  guard kind is Regular else { return false }
+  let p = @path.Path(path_str)
+  let parent = p.dirname().to_string()
+  let base = p.basename().to_owned()
+  let entries = @fs.readdir(parent, include_hidden=true) catch {
+    _ => return false
+  }
+  entries.contains(base)
+}
+
+///|
+async fn resolve_input_path(repo_root : String, case_name : String) -> String {
+  for tmpl in input_candidates {
+    let rel = tmpl.replace(old="{case}", new=case_name)
+    let full = "\{repo_root}/\{rel}"
+    if is_file_with_exact_name(full) {
+      return full
+    }
+  }
+  fail("missing input for case: \{case_name}")
+}
+
+///|
+fn fixture_path(repo_root : String, fmt : String, case_name : String) -> String {
+  match fmt {
+    "dot" =>
+      if case_name == "grammar" {
+        "\{repo_root}/tests/layout/dot/grammar.dot"
+      } else {
+        "\{repo_root}/tests/layout/dot/\{case_name}.gv.dot"
+      }
+    "xdot" => "\{repo_root}/tests/render/xdot/\{case_name}.xdot"
+    "svg" => "\{repo_root}/tests/render/svg_snapshot/\{case_name}.svg"
+    _ => abort("unsupported format")
+  }
+}
+
+///|
+async fn validate_format_fixture_coverage(
+  repo_root : String,
+  fmt : String,
+  manifest_cases : Array[String],
+) -> Unit {
+  let (fixture_dir_rel, suffix) = match fmt {
+    "dot" => ("tests/layout/dot", ".gv.dot")
+    "xdot" => ("tests/render/xdot", ".xdot")
+    "svg" => ("tests/render/svg_snapshot", ".svg")
+    _ => fail("unsupported format: \{fmt}")
+  }
+  let fixture_dir = "\{repo_root}/\{fixture_dir_rel}"
+  let manifest_set : Map[String, Bool] = Map([])
+  for name in manifest_cases {
+    manifest_set[name] = true
+  }
+  let entries = @fs.readdir(fixture_dir)
+  let extras : Array[String] = []
+  for entry_name in entries {
+    let full = "\{fixture_dir}/\{entry_name}"
+    let kind = @fs.kind(full) catch { _ => continue }
+    guard kind is Regular else { continue }
+    let case_name_opt : String? = if fmt == "dot" {
+      if entry_name == "grammar.dot" {
+        Some("grammar")
+      } else {
+        match entry_name.strip_suffix(".gv.dot") {
+          Some(stem) => Some(stem.to_owned())
+          None => None
+        }
+      }
+    } else {
+      match entry_name.strip_suffix(suffix) {
+        Some(stem) => Some(stem.to_owned())
+        None => None
+      }
+    }
+    match case_name_opt {
+      Some(case_name) =>
+        if !manifest_set.contains(case_name) {
+          extras.push("\{fixture_dir_rel}/\{entry_name}")
+        }
+      None => ()
+    }
+  }
+  if !extras.is_empty() {
+    extras.sort_by(lex_compare)
+    let joined = extras.join(", ")
+    fail("uncovered fixtures for \{fmt}: \{joined}")
+  }
+  for case_name in manifest_cases {
+    let expected = fixture_path(repo_root, fmt, case_name)
+    if !@fs.exists(expected) {
+      fail("missing fixture for \{fmt}: \{expected}")
+    }
+    let _ = resolve_input_path(repo_root, case_name)
+  }
+}
+
+///|
+async fn load_input_candidate_case_names(
+  repo_root : String,
+) -> Map[String, Bool] {
+  let names : Map[String, Bool] = Map([])
+  for pair in input_candidate_globs {
+    let (rel_dir, ext) = pair
+    let dir = "\{repo_root}/\{rel_dir}"
+    if !@fs.exists(dir) {
+      continue
+    }
+    let entries = @fs.readdir(dir) catch { _ => continue }
+    for entry_name in entries {
+      match entry_name.strip_suffix(ext) {
+        Some(stem) => {
+          let full = "\{dir}/\{entry_name}"
+          let kind = @fs.kind(full) catch { _ => continue }
+          if kind is Regular {
+            names[stem.to_owned()] = true
+          }
+        }
+        None => ()
+      }
+    }
+  }
+  names
+}
+
+///|
+fn to_set(arr : Array[String]) -> Map[String, Bool] {
+  let s : Map[String, Bool] = Map([])
+  for item in arr {
+    s[item] = true
+  }
+  s
+}
+
+///|
+fn validate_subset(
+  subset_name : String,
+  subset_values : Map[String, Bool],
+  superset_name : String,
+  superset_values : Map[String, Bool],
+) -> Unit raise {
+  let missing : Array[String] = []
+  for k, _ in subset_values {
+    if !superset_values.contains(k) {
+      missing.push(k)
+    }
+  }
+  if !missing.is_empty() {
+    missing.sort_by(lex_compare)
+    let joined = missing.join(", ")
+    fail("\{subset_name} has cases not present in \{superset_name}: \{joined}")
+  }
+}
+
+///|
+async fn validate_gv_suffix_variants(
+  repo_root : String,
+  manifest_set : Map[String, Bool],
+) -> Int32 {
+  let keys : Array[String] = []
+  for k, _ in manifest_set {
+    keys.push(k)
+  }
+  keys.sort_by(lex_compare)
+  let mut pair_count = 0
+  for case_name in keys {
+    match case_name.strip_suffix(".gv") {
+      Some(base_view) => {
+        let base_name = base_view.to_owned()
+        if !manifest_set.contains(base_name) {
+          continue
+        }
+        pair_count += 1
+        let base_input = resolve_input_path(repo_root, base_name)
+        let gv_input = resolve_input_path(repo_root, case_name)
+        if base_input == gv_input {
+          let rel = match base_input.strip_prefix("\{repo_root}/") {
+            Some(r) => r.to_owned()
+            None => base_input
+          }
+          fail(
+            "strict parity manifest has redundant .gv suffix pair resolving to same input: \{base_name} / \{case_name} -> \{rel}",
+          )
+        }
+      }
+      None => ()
+    }
+  }
+  pair_count
+}
+
+///|
+fn main {
+  let args = @env.args()
+  let mut repo_root_arg : String? = None
+  let mut sentinel_file = "tests/strict_parity_sentinel_cases.txt"
+  let mut history_file = "tests/strict_parity_history_focus_cases.txt"
+  let mut required_sentinel = default_required_sentinel
+  let mut known_regression_file = "tests/strict_parity_known_regression_cases_f9bfd00.txt"
+  let mut allowed_uncovered_file = "tests/strict_parity_uncovered_input_cases.txt"
+  let mut i = 1
+  while i < args.length() {
+    let arg = args[i]
+    if arg == "-h" || arg == "--help" {
+      println(usage())
+      return
+    } else if arg == "--repo-root" {
+      if i + 1 >= args.length() {
+        @stdio.stderr.text.write("missing value for --repo-root\n")
+        @env.exit(2)
+      }
+      repo_root_arg = Some(args[i + 1])
+      i += 2
+    } else if arg == "--sentinel-file" {
+      if i + 1 >= args.length() {
+        @stdio.stderr.text.write("missing value for --sentinel-file\n")
+        @env.exit(2)
+      }
+      sentinel_file = args[i + 1]
+      i += 2
+    } else if arg == "--history-file" {
+      if i + 1 >= args.length() {
+        @stdio.stderr.text.write("missing value for --history-file\n")
+        @env.exit(2)
+      }
+      history_file = args[i + 1]
+      i += 2
+    } else if arg == "--known-regression-file" {
+      if i + 1 >= args.length() {
+        @stdio.stderr.text.write("missing value for --known-regression-file\n")
+        @env.exit(2)
+      }
+      known_regression_file = args[i + 1]
+      i += 2
+    } else if arg == "--allowed-uncovered-file" {
+      if i + 1 >= args.length() {
+        @stdio.stderr.text.write("missing value for --allowed-uncovered-file\n")
+        @env.exit(2)
+      }
+      allowed_uncovered_file = args[i + 1]
+      i += 2
+    } else if arg == "--required-sentinel" {
+      let vals : Array[String] = []
+      i += 1
+      while i < args.length() && !args[i].has_prefix("-") {
+        vals.push(args[i])
+        i += 1
+      }
+      if vals.is_empty() {
+        @stdio.stderr.text.write(
+          "error: --required-sentinel requires at least one case\n",
+        )
+        @env.exit(2)
+      }
+      required_sentinel = vals
+    } else {
+      @stdio.stderr.text.write("unknown argument: \{arg}\n\{usage()}\n")
+      @env.exit(2)
+    }
+  }
+  let repo_root = match repo_root_arg {
+    Some(r) => @fs.realpath(r)
+    None => infer_repo_root()
+  }
+  let sentinel_path = resolve_repo_path(repo_root, sentinel_file)
+  let history_path = resolve_repo_path(repo_root, history_file)
+  let known_regression_path = resolve_repo_path(
+    repo_root, known_regression_file,
+  )
+  let allowed_uncovered_path = resolve_repo_path(
+    repo_root, allowed_uncovered_file,
+  )
+  let dot_cases = load_case_names("\{repo_root}/tests/layout/dot/cases.txt")
+  let xdot_cases = load_case_names("\{repo_root}/tests/render/xdot/cases.txt")
+  let svg_cases = load_case_names(
+    "\{repo_root}/tests/render/svg_snapshot/cases.txt",
+  )
+  if dot_cases != xdot_cases || dot_cases != svg_cases {
+    fail("strict parity manifests diverge across dot/xdot/svg cases")
+  }
+  let manifest_set = to_set(dot_cases)
+  validate_format_fixture_coverage(repo_root, "dot", dot_cases)
+  validate_format_fixture_coverage(repo_root, "xdot", xdot_cases)
+  validate_format_fixture_coverage(repo_root, "svg", svg_cases)
+  let input_candidate_set = load_input_candidate_case_names(repo_root)
+  let sentinel_cases = load_case_names(sentinel_path)
+  let history_cases = load_case_names(history_path)
+  let known_regression_cases = load_case_names(known_regression_path)
+  let allowed_uncovered_cases = load_case_names(
+    allowed_uncovered_path,
+    allow_empty=true,
+  )
+  let sentinel_set = to_set(sentinel_cases)
+  let history_set = to_set(history_cases)
+  let known_regression_set = to_set(known_regression_cases)
+  let allowed_uncovered_set = to_set(allowed_uncovered_cases)
+  let required_sentinel_set = to_set(required_sentinel)
+  validate_subset(
+    "required sentinel", required_sentinel_set, "sentinel list", sentinel_set,
+  )
+  validate_subset("sentinel list", sentinel_set, "history list", history_set)
+  validate_subset(
+    "sentinel list", sentinel_set, "strict parity manifests", manifest_set,
+  )
+  validate_subset(
+    "history list", history_set, "strict parity manifests", manifest_set,
+  )
+  validate_subset(
+    "known regression list", known_regression_set, "history list", history_set,
+  )
+  validate_subset(
+    "known regression list", known_regression_set, "strict parity manifests", manifest_set,
+  )
+  validate_subset(
+    "allowed uncovered list", allowed_uncovered_set, "input candidate corpus", input_candidate_set,
+  )
+  let extra_uncovered : Array[String] = []
+  for k, _ in input_candidate_set {
+    if !manifest_set.contains(k) && !allowed_uncovered_set.contains(k) {
+      extra_uncovered.push(k)
+    }
+  }
+  let missing_allowed : Array[String] = []
+  for k, _ in allowed_uncovered_set {
+    if manifest_set.contains(k) || !input_candidate_set.contains(k) {
+      missing_allowed.push(k)
+    }
+  }
+  if !extra_uncovered.is_empty() || !missing_allowed.is_empty() {
+    extra_uncovered.sort_by(lex_compare)
+    missing_allowed.sort_by(lex_compare)
+    let details : Array[String] = []
+    if !extra_uncovered.is_empty() {
+      let joined = extra_uncovered.join(", ")
+      details.push("new uncovered cases not listed: \{joined}")
+    }
+    if !missing_allowed.is_empty() {
+      let joined = missing_allowed.join(", ")
+      details.push("listed uncovered cases no longer uncovered: \{joined}")
+    }
+    let joined_details = details.join("; ")
+    fail("strict parity uncovered-input set changed: \{joined_details}")
+  }
+  let gv_suffix_pairs = validate_gv_suffix_variants(repo_root, manifest_set)
+  println(
+    "strict parity case lists valid: sentinel=\{sentinel_cases.length()} history=\{history_cases.length()} known_regression=\{known_regression_cases.length()} allowed_uncovered=\{allowed_uncovered_cases.length()} manifests=\{manifest_set.length()} fixture_formats=3 candidates=\{input_candidate_set.length()} gv_suffix_pairs=\{gv_suffix_pairs}",
+  )
+}

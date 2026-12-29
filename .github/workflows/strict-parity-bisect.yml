@@ -50,7 +50,7 @@ jobs:
         run: moon version --all
 
       - name: Validate strict parity case lists
-        run: scripts/check_strict_parity_case_lists.py
+        run: moon run scripts/check_strict_parity_case_lists.mbtx
 
       - name: Bisect first strict parity regression
         id: run_bisect
@@ -72,7 +72,7 @@ jobs:
             read -r -a focus <<< "${{ inputs.focus_cases }}"
             args+=(--focus "${focus[@]}")
           fi
-          scripts/find_first_strict_parity_regression.py "${args[@]}" \
+          moon run scripts/find_first_strict_parity_regression.mbtx -- "${args[@]}" \
             | tee target/strict-parity-bisect/bisect.log
           rc=${PIPESTATUS[0]}
           echo "exit_code=${rc}" >> "$GITHUB_OUTPUT"

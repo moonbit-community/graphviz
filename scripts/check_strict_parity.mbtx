@@ -1,0 +1,788 @@
+----
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/process",
+  "moonbitlang/core/async/stdio",
+  "moonbitlang/core/diff",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/env",
+  "moonbitlang/core/json",
+  "moonbitlang/core/path",
+  "moonbitlang/core/string",
+}
+----
+
+// Copyright (c) 2026 International Digital Economy Academy
+// This program is made available under the terms of the Eclipse Public License 2.0.
+// SPDX-License-Identifier: EPL-2.0
+
+///|
+let input_candidates : Array[String] = [
+  "refs/graphviz/graphs/directed/{case}.gv", "refs/graphviz/graphs/undirected/{case}.gv",
+  "tests/layout/dot/{case}.dot", "refs/graphviz/doc/dotguide/{case}.dot", "refs/graphviz/doc/infosrc/{case}.dot",
+  "refs/graphviz/doc/infosrc/{case}.gv", "refs/graphviz/doc/neato/{case}.dot", "refs/graphviz/contrib/prune/{case}.gv",
+  "refs/graphviz/contrib/dirgraph/{case}.dot", "refs/graphviz/contrib/java-dot/{case}.dot",
+  "refs/graphviz/tests/{case}.dot", "refs/graphviz/tests/graphs/{case}.gv", "refs/graphviz/tests/share/{case}.gv",
+  "refs/graphviz/tests/windows/{case}.gv", "refs/graphviz/tests/regression_tests/{case}.gv",
+  "refs/graphviz/tests/regression_tests/shapes/reference/{case}.gv", "refs/graphviz/tests/linux.x86/{case}.gv",
+  "refs/graphviz/tests/nshare/{case}.gv", "refs/graphviz/tests/linux.i386/{case}.gv",
+  "refs/graphviz/tests/macosx/{case}.gv",
+]
+
+///|
+struct FormatConfig {
+  manifest : String
+  fixture_dir : String
+  suffix : String
+  out_ext : String
+}
+
+///|
+fn format_config(fmt : String) -> FormatConfig? {
+  match fmt {
+    "dot" =>
+      Some({
+        manifest: "tests/layout/dot/cases.txt",
+        fixture_dir: "tests/layout/dot",
+        suffix: ".gv.dot",
+        out_ext: ".gv.dot",
+      })
+    "xdot" =>
+      Some({
+        manifest: "tests/render/xdot/cases.txt",
+        fixture_dir: "tests/render/xdot",
+        suffix: ".xdot",
+        out_ext: ".xdot",
+      })
+    "svg" =>
+      Some({
+        manifest: "tests/render/svg_snapshot/cases.txt",
+        fixture_dir: "tests/render/svg_snapshot",
+        suffix: ".svg",
+        out_ext: ".svg",
+      })
+    _ => None
+  }
+}
+
+///|
+fn lex_compare(a : String, b : String) -> Int32 {
+  let n = if a.length() < b.length() { a.length() } else { b.length() }
+  for i in 0..<n {
+    let ca = a.code_unit_at(i).to_int()
+    let cb = b.code_unit_at(i).to_int()
+    if ca != cb {
+      return ca - cb
+    }
+  }
+  a.length() - b.length()
+}
+
+///|
+fn usage() -> String {
+  "usage: moon run scripts/check_strict_parity.mbtx -- [--repo-root <path>] [--dot-bin <path>] [--build-if-missing] [--formats dot xdot svg] [--focus <case>...] [--focus-file <path>] [--write-actual] [--write-diff] [--report-json <path>] [--jobs <n>]"
+}
+
+///|
+async fn infer_repo_root() -> String {
+  let args = @env.args()
+  if args.length() > 0 {
+    let exe = args[0]
+    match exe.rev_find("/_build/") {
+      Some(idx) => {
+        let script_dir = exe[:idx].to_owned()
+        let parent = @path.Path(script_dir).dirname().to_string()
+        if @fs.exists("\{parent}/moon.work") ||
+          @fs.exists("\{parent}/tests/layout/dot/cases.txt") {
+          return @fs.realpath(parent)
+        }
+      }
+      None => ()
+    }
+  }
+  let cwd = @env.current_dir().unwrap_or(".")
+  @fs.realpath(cwd)
+}
+
+///|
+fn resolve_repo_path(repo_root : String, p : String) -> String {
+  if @path.Path(p).is_absolute() {
+    p
+  } else {
+    "\{repo_root}/\{p}"
+  }
+}
+
+///|
+async fn dot_package(repo_root : String) -> String {
+  let cli_mod = "\{repo_root}/cli/moon.mod"
+  if @fs.exists(cli_mod) {
+    let kind = @fs.kind(cli_mod) catch { _ => return "src/cmd/dot" }
+    if kind is Regular {
+      return "cli/cmd/dot"
+    }
+  }
+  "src/cmd/dot"
+}
+
+///|
+async fn dot_binary(repo_root : String, release~ : Bool = false) -> String {
+  let profile = if release { "release" } else { "debug" }
+  let cli_mod = "\{repo_root}/cli/moon.mod"
+  let is_workspace = if @fs.exists(cli_mod) {
+    let kind = @fs.kind(cli_mod) catch {
+      _ => return "\{repo_root}/_build/native/\{profile}/build/cmd/dot/dot.exe"
+    }
+    kind is Regular
+  } else {
+    false
+  }
+  if is_workspace {
+    "\{repo_root}/_build/native/\{profile}/build/moonbit-community/graphviz-cli/cmd/dot/dot.exe"
+  } else {
+    "\{repo_root}/_build/native/\{profile}/build/cmd/dot/dot.exe"
+  }
+}
+
+///|
+async fn load_case_names(path : String) -> Array[String] {
+  let raw = @fs.read_text(path)
+  let names : Array[String] = []
+  let seen : Map[String, Bool] = Map([])
+  for raw_line in raw.split("\n") {
+    let line = raw_line.trim().to_owned()
+    if line.is_empty() || line.has_prefix("#") {
+      continue
+    }
+    if seen.contains(line) {
+      fail("duplicate case in \{path}: \{line}")
+    }
+    seen[line] = true
+    names.push(line)
+  }
+  if names.is_empty() {
+    fail("empty case list: \{path}")
+  }
+  names
+}
+
+///|
+async fn is_file_with_exact_name(path_str : String) -> Bool {
+  if !@fs.exists(path_str) {
+    return false
+  }
+  let kind = @fs.kind(path_str) catch { _ => return false }
+  guard kind is Regular else { return false }
+  let p = @path.Path(path_str)
+  let parent = p.dirname().to_string()
+  let base = p.basename().to_owned()
+  let entries = @fs.readdir(parent, include_hidden=true) catch {
+    _ => return false
+  }
+  entries.contains(base)
+}
+
+///|
+async fn resolve_input_path(repo_root : String, case_name : String) -> String {
+  for tmpl in input_candidates {
+    let rel = tmpl.replace(old="{case}", new=case_name)
+    let full = "\{repo_root}/\{rel}"
+    if is_file_with_exact_name(full) {
+      return full
+    }
+  }
+  fail("missing input for case: \{case_name}")
+}
+
+///|
+fn fixture_path(repo_root : String, fmt : String, case_name : String) -> String {
+  let cfg = format_config(fmt).unwrap()
+  if fmt == "dot" && case_name == "grammar" {
+    "\{repo_root}/\{cfg.fixture_dir}/grammar.dot"
+  } else {
+    "\{repo_root}/\{cfg.fixture_dir}/\{case_name}\{cfg.suffix}"
+  }
+}
+
+///|
+async fn validate_manifest_alignment(
+  repo_root : String,
+  formats : Array[String],
+) -> Unit {
+  if formats.length() <= 1 {
+    return
+  }
+  let baseline_fmt = formats[0]
+  let baseline_cfg = format_config(baseline_fmt).unwrap()
+  let baseline = load_case_names("\{repo_root}/\{baseline_cfg.manifest}")
+  let base_set : Map[String, Bool] = Map([])
+  for name in baseline {
+    base_set[name] = true
+  }
+  for idx in 1..<formats.length() {
+    let fmt = formats[idx]
+    let cfg = format_config(fmt).unwrap()
+    let current = load_case_names("\{repo_root}/\{cfg.manifest}")
+    if current == baseline {
+      continue
+    }
+    let cur_set : Map[String, Bool] = Map([])
+    for name in current {
+      cur_set[name] = true
+    }
+    let missing : Array[String] = []
+    for name in baseline {
+      if !cur_set.contains(name) {
+        missing.push(name)
+      }
+    }
+    missing.sort_by(lex_compare)
+    let extra : Array[String] = []
+    for name in current {
+      if !base_set.contains(name) {
+        extra.push(name)
+      }
+    }
+    extra.sort_by(lex_compare)
+    let details : Array[String] = []
+    if !missing.is_empty() {
+      let joined = missing.join(" ")
+      details.push("missing in \{fmt}: \{joined}")
+    }
+    if !extra.is_empty() {
+      let joined = extra.join(" ")
+      details.push("extra in \{fmt}: \{joined}")
+    }
+    if details.is_empty() && current.length() == baseline.length() {
+      for i in 0..<baseline.length() {
+        if baseline[i] != current[i] {
+          details.push(
+            "different order at index \{i}: \{baseline[i]} != \{current[i]}",
+          )
+          break
+        }
+      }
+    }
+    let joined_details = details.join("; ")
+    fail(
+      "manifest case lists diverge between formats \{baseline_fmt} and \{fmt}: \{joined_details}",
+    )
+  }
+}
+
+///|
+async fn validate_fixture_coverage(
+  repo_root : String,
+  fmt : String,
+  manifest_cases : Array[String],
+) -> Unit {
+  let cfg = format_config(fmt).unwrap()
+  let fixture_dir = "\{repo_root}/\{cfg.fixture_dir}"
+  let manifest_set : Map[String, Bool] = Map([])
+  for name in manifest_cases {
+    manifest_set[name] = true
+  }
+  let entries = @fs.readdir(fixture_dir)
+  let extras : Array[String] = []
+  for entry_name in entries {
+    let full = "\{fixture_dir}/\{entry_name}"
+    let kind = @fs.kind(full) catch { _ => continue }
+    guard kind is Regular else { continue }
+    let case_name_opt : String? = if fmt == "dot" {
+      if entry_name == "grammar.dot" {
+        Some("grammar")
+      } else {
+        match entry_name.strip_suffix(".gv.dot") {
+          Some(stem) => Some(stem.to_owned())
+          None => None
+        }
+      }
+    } else {
+      match entry_name.strip_suffix(cfg.suffix) {
+        Some(stem) => Some(stem.to_owned())
+        None => None
+      }
+    }
+    match case_name_opt {
+      Some(case_name) =>
+        if !manifest_set.contains(case_name) {
+          extras.push("\{cfg.fixture_dir}/\{entry_name}")
+        }
+      None => ()
+    }
+  }
+  if !extras.is_empty() {
+    extras.sort_by(lex_compare)
+    let joined = extras.join(", ")
+    fail("uncovered fixtures for \{fmt}: \{joined}")
+  }
+  for case_name in manifest_cases {
+    let expected = fixture_path(repo_root, fmt, case_name)
+    if !@fs.exists(expected) {
+      fail("missing fixture for \{fmt}: \{expected}")
+    }
+    let _ = resolve_input_path(repo_root, case_name)
+  }
+}
+
+///|
+fn decode_bytes_for_diff(data : Bytes) -> String {
+  @utf8.decode(data) catch {
+    _ => {
+      let buf = StringBuilder()
+      for b in data {
+        buf.write_char(Int32::unsafe_to_char(b.to_int()))
+      }
+      buf.to_string()
+    }
+  }
+}
+
+///|
+fn split_lines_simple(text : String) -> Array[String] {
+  if text.is_empty() {
+    return []
+  }
+  let raw : Array[String] = []
+  for part in text.split("\n") {
+    raw.push(part.to_owned())
+  }
+  if raw.length() > 0 && raw[raw.length() - 1].is_empty() {
+    let _ = raw.pop()
+  }
+  raw
+}
+
+///|
+fn display_path(path_str : String, repo_root : String) -> String {
+  match path_str.strip_prefix("\{repo_root}/") {
+    Some(r) => r.to_owned()
+    None => path_str
+  }
+}
+
+///|
+async fn maybe_write_actual(
+  repo_root : String,
+  fmt : String,
+  case_name : String,
+  data : Bytes,
+) -> String {
+  let cfg = format_config(fmt).unwrap()
+  let out_dir = "\{repo_root}/target/render/\{fmt}"
+  @fs.mkdir(out_dir, recursive=true, allow_existing=true)
+  let out_path = "\{out_dir}/\{case_name}\{cfg.out_ext}"
+  @fs.write_binary(out_path, data, create_mode=CreateOrTruncate)
+  out_path
+}
+
+///|
+async fn maybe_write_diff(
+  repo_root : String,
+  fmt : String,
+  case_name : String,
+  expected : Bytes,
+  actual : Bytes,
+) -> String {
+  let cfg = format_config(fmt).unwrap()
+  let out_dir = "\{repo_root}/target/strict-parity/diff/\{fmt}"
+  @fs.mkdir(out_dir, recursive=true, allow_existing=true)
+  let out_path = "\{out_dir}/\{case_name}.diff"
+  let expected_lines = split_lines_simple(decode_bytes_for_diff(expected))
+  let actual_lines = split_lines_simple(decode_bytes_for_diff(actual))
+  let d = @diff.Diff(old=expected_lines, new=actual_lines)
+  let hunks = d.group(context=3)
+  if hunks.is_empty() {
+    @fs.write_text(
+      out_path,
+      "bytes differ but unified diff produced no lines\n",
+      create_mode=CreateOrTruncate,
+    )
+  } else {
+    let buf = StringBuilder()
+    buf.write_string("--- expected/\{fmt}/\{case_name}\{cfg.out_ext}\n")
+    buf.write_string("+++ actual/\{fmt}/\{case_name}\{cfg.out_ext}\n")
+    for h in hunks {
+      buf.write_string(h.render(show=fn(s) { s }))
+    }
+    @fs.write_text(out_path, buf.to_string(), create_mode=CreateOrTruncate)
+  }
+  out_path
+}
+
+///|
+struct CaseResult {
+  case_name : String
+  matched : Bool
+  actual_path : String?
+  diff_path : String?
+}
+
+///|
+async fn compare_case(
+  repo_root : String,
+  dot_bin : String,
+  fmt : String,
+  case_name : String,
+  write_actual : Bool,
+  write_diff : Bool,
+) -> CaseResult {
+  let input_path = resolve_input_path(repo_root, case_name)
+  let expected_path = fixture_path(repo_root, fmt, case_name)
+  let expected = @fs.read_binary(expected_path)
+  let proc = @process.run(
+    dot_bin,
+    ["-Kdot", "-T\{fmt}", input_path],
+    cwd=repo_root,
+    stdout=Collect,
+    stderr=Collect,
+    accepted_exit_code=fn(_) { true },
+  )
+  if proc.exit_code != 0 {
+    let stderr = proc.stderr_text() catch { _ => "" }
+    let trimmed = stderr.trim().to_owned()
+    let detail = if trimmed.is_empty() { "(no stderr)" } else { trimmed }
+    fail("dot failed for \{fmt} \{input_path}: \{detail}")
+  }
+  let actual = proc.stdout_binary()
+  if actual == expected {
+    return { case_name, matched: true, actual_path: None, diff_path: None, }
+  }
+  let actual_path : String? = if write_actual {
+    let p = maybe_write_actual(repo_root, fmt, case_name, actual)
+    Some(display_path(p, repo_root))
+  } else {
+    None
+  }
+  let diff_path : String? = if write_diff {
+    let p = maybe_write_diff(repo_root, fmt, case_name, expected, actual)
+    Some(display_path(p, repo_root))
+  } else {
+    None
+  }
+  { case_name, matched: false, actual_path, diff_path, }
+}
+
+///|
+async fn detect_default_jobs() -> Int32 {
+  let res = @process.run(
+    "getconf",
+    ["_NPROCESSORS_ONLN"],
+    stdout=Collect,
+    stderr=Discard,
+    accepted_exit_code=fn(_) { true },
+  ) catch {
+    _ => return 4
+  }
+  if res.exit_code == 0 {
+    let text = res.stdout_text() catch { _ => "" }
+    let n = @string.parse_int(text.trim()) catch { _ => 4 }
+    if n < 1 {
+      1
+    } else if n > 8 {
+      8
+    } else {
+      n
+    }
+  } else {
+    4
+  }
+}
+
+///|
+async fn ensure_dot_bin(
+  repo_root : String,
+  dot_bin_arg : String?,
+  build_if_missing : Bool,
+) -> String {
+  let candidate = match dot_bin_arg {
+    Some(p) => resolve_repo_path(repo_root, p)
+    None => dot_binary(repo_root)
+  }
+  if @fs.exists(candidate) {
+    return @fs.realpath(candidate)
+  }
+  if !build_if_missing {
+    fail(
+      "dot binary not found: \{candidate} (pass --build-if-missing to build it)",
+    )
+  }
+  let pkg = dot_package(repo_root)
+  let _ = @process.run(
+    "moon",
+    ["build", pkg, "--target", "native"],
+    cwd=repo_root,
+    stdout=Inherit,
+    stderr=Inherit,
+  )
+  if !@fs.exists(candidate) {
+    fail("dot binary still missing after build: \{candidate}")
+  }
+  @fs.realpath(candidate)
+}
+
+///|
+fn main {
+  let args = @env.args()
+  let mut repo_root_arg : String? = None
+  let mut dot_bin_arg : String? = None
+  let mut build_if_missing = false
+  let mut formats : Array[String] = ["dot", "xdot", "svg"]
+  let mut focus_cli : Array[String] = []
+  let mut focus_file_arg : String? = None
+  let mut write_actual = false
+  let mut write_diff = false
+  let mut report_json_arg : String? = None
+  let mut jobs_arg : Int32? = None
+  let mut i = 1
+  while i < args.length() {
+    let arg = args[i]
+    if arg == "-h" || arg == "--help" {
+      println(usage())
+      return
+    } else if arg == "--repo-root" {
+      if i + 1 >= args.length() {
+        @stdio.stderr.text.write("missing value for --repo-root\n")
+        @env.exit(2)
+      }
+      repo_root_arg = Some(args[i + 1])
+      i += 2
+    } else if arg == "--dot-bin" {
+      if i + 1 >= args.length() {
+        @stdio.stderr.text.write("missing value for --dot-bin\n")
+        @env.exit(2)
+      }
+      dot_bin_arg = Some(args[i + 1])
+      i += 2
+    } else if arg == "--build-if-missing" {
+      build_if_missing = true
+      i += 1
+    } else if arg == "--write-actual" {
+      write_actual = true
+      i += 1
+    } else if arg == "--write-diff" {
+      write_diff = true
+      i += 1
+    } else if arg == "--focus-file" {
+      if i + 1 >= args.length() {
+        @stdio.stderr.text.write("missing value for --focus-file\n")
+        @env.exit(2)
+      }
+      focus_file_arg = Some(args[i + 1])
+      i += 2
+    } else if arg == "--report-json" {
+      if i + 1 >= args.length() {
+        @stdio.stderr.text.write("missing value for --report-json\n")
+        @env.exit(2)
+      }
+      report_json_arg = Some(args[i + 1])
+      i += 2
+    } else if arg == "--jobs" {
+      if i + 1 >= args.length() {
+        @stdio.stderr.text.write("missing value for --jobs\n")
+        @env.exit(2)
+      }
+      jobs_arg = Some(
+        @string.parse_int(args[i + 1]) catch {
+          _ => {
+            @stdio.stderr.text.write(
+              "invalid integer for --jobs: \{args[i + 1]}\n",
+            )
+            @env.exit(2)
+          }
+        },
+      )
+      i += 2
+    } else if arg == "--formats" {
+      let vals : Array[String] = []
+      i += 1
+      while i < args.length() && !args[i].has_prefix("-") {
+        let f = args[i]
+        if format_config(f) is None {
+          @stdio.stderr.text.write("invalid format: \{f}\n")
+          @env.exit(2)
+        }
+        vals.push(f)
+        i += 1
+      }
+      if vals.is_empty() {
+        @stdio.stderr.text.write(
+          "error: --formats requires at least one format\n",
+        )
+        @env.exit(2)
+      }
+      formats = vals
+    } else if arg == "--focus" {
+      let vals : Array[String] = []
+      i += 1
+      while i < args.length() && !args[i].has_prefix("-") {
+        vals.push(args[i])
+        i += 1
+      }
+      if vals.is_empty() {
+        @stdio.stderr.text.write("error: --focus requires at least one case\n")
+        @env.exit(2)
+      }
+      focus_cli = vals
+    } else {
+      @stdio.stderr.text.write("unknown argument: \{arg}\n\{usage()}\n")
+      @env.exit(2)
+    }
+  }
+  let repo_root = match repo_root_arg {
+    Some(r) => @fs.realpath(r)
+    None => infer_repo_root()
+  }
+  let dot_bin = ensure_dot_bin(repo_root, dot_bin_arg, build_if_missing)
+  let focus_set : Map[String, Bool] = Map([])
+  for name in focus_cli {
+    focus_set[name] = true
+  }
+  match focus_file_arg {
+    Some(ff) => {
+      let path = resolve_repo_path(repo_root, ff)
+      let loaded = load_case_names(path)
+      for name in loaded {
+        focus_set[name] = true
+      }
+    }
+    None => ()
+  }
+  if focus_set.is_empty() {
+    validate_manifest_alignment(repo_root, formats)
+  }
+  let default_jobs = match jobs_arg {
+    Some(j) => j
+    None => detect_default_jobs()
+  }
+  let jobs = if default_jobs < 1 { 1 } else { default_jobs }
+  let mut had_mismatch = false
+  let report_entries : Array[Json] = []
+  for fmt in formats {
+    let cfg = format_config(fmt).unwrap()
+    let manifest_path = "\{repo_root}/\{cfg.manifest}"
+    let mut case_names = load_case_names(manifest_path)
+    if !focus_set.is_empty() {
+      let manifest_set : Map[String, Bool] = Map([])
+      for name in case_names {
+        manifest_set[name] = true
+      }
+      let unknown : Array[String] = []
+      for name, _ in focus_set {
+        if !manifest_set.contains(name) {
+          unknown.push(name)
+        }
+      }
+      if !unknown.is_empty() {
+        unknown.sort_by(lex_compare)
+        let joined = unknown.join(", ")
+        fail("unknown focus cases for \{fmt}: \{joined}")
+      }
+      let filtered : Array[String] = []
+      for name in case_names {
+        if focus_set.contains(name) {
+          filtered.push(name)
+        }
+      }
+      if filtered.is_empty() {
+        fail("no focused cases remain for \{fmt}")
+      }
+      case_names = filtered
+    } else {
+      validate_fixture_coverage(repo_root, fmt, case_names)
+    }
+    let results : Array[CaseResult] = if jobs == 1 || case_names.length() <= 1 {
+      let arr : Array[CaseResult] = []
+      for case_name in case_names {
+        arr.push(
+          compare_case(
+            repo_root, dot_bin, fmt, case_name, write_actual, write_diff,
+          ),
+        )
+      }
+      arr
+    } else {
+      let tasks : Array[async () -> CaseResult] = []
+      for case_name in case_names {
+        tasks.push(async fn() {
+          compare_case(
+            repo_root, dot_bin, fmt, case_name, write_actual, write_diff,
+          )
+        })
+      }
+      @async.all(tasks, max_concurrency=jobs)
+    }
+    let mismatches : Array[String] = []
+    let mismatch_artifacts_json : Array[Json] = []
+    for r in results {
+      if r.matched {
+        continue
+      }
+      mismatches.push(r.case_name)
+      let art : Map[String, Json] = Map([])
+      match r.actual_path {
+        Some(p) => art["actual_path"] = Json::string(p)
+        None => ()
+      }
+      art["case"] = Json::string(r.case_name)
+      match r.diff_path {
+        Some(p) => art["diff_path"] = Json::string(p)
+        None => ()
+      }
+      mismatch_artifacts_json.push(Json::object(art))
+    }
+    println(
+      "format=\{fmt} total=\{case_names.length()} mismatches=\{mismatches.length()}",
+    )
+    if !mismatches.is_empty() {
+      had_mismatch = true
+      let joined = mismatches.join(" ")
+      println("  \{joined}")
+    }
+    let mismatches_json : Array[Json] = []
+    for m in mismatches {
+      mismatches_json.push(Json::string(m))
+    }
+    let entry : Map[String, Json] = Map([])
+    entry["format"] = Json::string(fmt)
+    entry["mismatch_artifacts"] = Json::array(mismatch_artifacts_json)
+    entry["mismatch_count"] = Json::number(mismatches.length().to_double())
+    entry["mismatches"] = Json::array(mismatches_json)
+    entry["total"] = Json::number(case_names.length().to_double())
+    report_entries.push(Json::object(entry))
+  }
+  match report_json_arg {
+    Some(rp) => {
+      let report_path = resolve_repo_path(repo_root, rp)
+      let parent = @path.Path(report_path).dirname().to_string()
+      @fs.mkdir(parent, recursive=true, allow_existing=true)
+      let sorted_focus : Array[String] = []
+      for k, _ in focus_set {
+        sorted_focus.push(k)
+      }
+      sorted_focus.sort_by(lex_compare)
+      let focus_json : Array[Json] = []
+      for k in sorted_focus {
+        focus_json.push(Json::string(k))
+      }
+      let formats_json : Array[Json] = []
+      for f in formats {
+        formats_json.push(Json::string(f))
+      }
+      let payload : Map[String, Json] = Map([])
+      payload["dot_bin"] = Json::string(dot_bin)
+      payload["focus_cases"] = Json::array(focus_json)
+      payload["formats"] = Json::array(formats_json)
+      payload["had_mismatch"] = Json::boolean(had_mismatch)
+      payload["repo_root"] = Json::string(repo_root)
+      payload["results"] = Json::array(report_entries)
+      let json_text = Json::object(payload).stringify(indent=2) + "\n"
+      @fs.write_text(report_path, json_text, create_mode=CreateOrTruncate)
+    }
+    None => ()
+  }
+  if had_mismatch {
+    @env.exit(1)
+  }
+}

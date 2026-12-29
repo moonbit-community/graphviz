@@ -10,7 +10,7 @@ Strict parity fixtures are reference artifacts, not self-generated expectations.
 - Generate or refresh `dot` / `xdot` / `svg` fixtures with an external Graphviz `14.1.1` binary, preferably a Homebrew-installed `graphviz@14.1.1` binary such as `/opt/homebrew/opt/graphviz@14.1.1/bin/dot` or `/usr/local/opt/graphviz@14.1.1/bin/dot`.
 - Treat `refs/graphviz` primarily as source/input corpus and upstream code reference, not as the default fixture-authoring binary. Its checked-out revision may drift for other repository needs and must not silently redefine fixture expectations.
 - Do **not** generate or refresh parity fixtures with this repository's own `dot.exe`. Using the implementation under test to author its own expected outputs makes the parity check meaningless.
-- The repository `dot.exe` remains the subject of `scripts/check_strict_parity.py`; the fixture corpus must come from upstream Graphviz outputs.
+- The repository `dot.exe` remains the subject of `scripts/check_strict_parity.mbtx`; the fixture corpus must come from upstream Graphviz outputs.
 - If the fixture reference version is intentionally changed in the future, treat that as a reference-version migration: regenerate the affected fixtures from upstream, rerun parity checks, and validate the broader corpus before committing.
 
 ## Commit Guard Rules (Mandatory)
@@ -18,7 +18,7 @@ Strict parity fixtures are reference artifacts, not self-generated expectations.
 Before pushing a no-regression milestone, run the full local guard and ensure it passes:
 
 ```bash
-scripts/run_local_guard.sh
+moon run scripts/run_local_guard.mbtx
 ```
 
 For long-running refactors, once the current slice passes local validation, you may create a checkpoint commit before the full guard finishes and begin the next slice while the guard runs. The minimum local validation for such a checkpoint is:
@@ -28,16 +28,16 @@ moon check --target native --deny-warn
 moon test <affected packages> --target native --release --deny-warn
 ```
 
-Do not push a checkpoint commit until `scripts/run_local_guard.sh` passes for that checkpoint.
+Do not push a checkpoint commit until `moon run scripts/run_local_guard.mbtx` passes for that checkpoint.
 
-`scripts/run_local_guard.sh` validates:
+`scripts/run_local_guard.mbtx` validates:
 
-- full release MoonBit test suite via `scripts/run_moon_test_full.sh`
+- full release MoonBit test suite via `scripts/run_moon_test_full.mbtx`
   - runs `moon test --target native --release --deny-warn`
   - default parallelism auto-detects CPU count (override via `MOON_TEST_JOBS`)
-  - runs strict full-corpus parity via `scripts/check_strict_parity.py` (`dot` / `xdot` / `svg`) against the release `dot.exe`
-- snapshot-input candidate alignment (`scripts/check_snapshot_input_candidates.py`)
-- strict parity case-list invariants (`scripts/check_strict_parity_case_lists.py`)
+  - runs strict full-corpus parity via `scripts/check_strict_parity.mbtx` (`dot` / `xdot` / `svg`) against the release `dot.exe`
+- snapshot-input candidate alignment (`scripts/check_snapshot_input_candidates.mbtx`)
+- strict parity case-list invariants (`scripts/check_strict_parity_case_lists.mbtx`)
 - `DOT_CAPTURE_ORDERING_INPUTS` env-invariance (`dot` / `xdot` / `svg`) on `tests/capture_env_invariant_cases.txt`
 
 Performance/reliability mode:
@@ -56,7 +56,7 @@ Performance/reliability mode:
 - set `CAPTURE_ENV_INVARIANCE_JOBS` to tune env-invariance checker parallelism (defaults to `MOON_TEST_JOBS`)
 - guard uses `git -c core.hooksPath=/dev/null` for worktree sync to avoid local hook noise/interference
 - guard defaults to `scripts/moon_cc_wrapper.sh` to suppress known generated-C `exit` redeclaration noise (disable via `LOCAL_GUARD_SUPPRESS_CLANG_EXIT_WARNING=0`)
-- `scripts/run_local_guard.sh` is intentionally argument-free; tune behavior via `LOCAL_GUARD_*` env vars
+- `scripts/run_local_guard.mbtx` is intentionally argument-free; tune behavior via `LOCAL_GUARD_*` env vars
 
 If the guard fails:
 
@@ -67,7 +67,7 @@ If the guard fails:
 
 ## Guard Changes
 
-When changing guard scripts/workflows (`scripts/run_local_guard.sh`, `scripts/run_moon_test_full.sh`, `scripts/check_capture_env_invariance.py`, `scripts/check_strict_parity.py`, `scripts/check_strict_parity_case_lists.py`, `scripts/scan_strict_parity_history.py`, `scripts/find_first_strict_parity_regression.py`, `.github/workflows/*strict-parity*`), also run at least one local smoke command for the changed path.
+When changing guard scripts/workflows (`scripts/run_local_guard.mbtx`, `scripts/run_moon_test_full.mbtx`, `scripts/check_capture_env_invariance.mbtx`, `scripts/check_strict_parity.mbtx`, `scripts/check_strict_parity_case_lists.mbtx`, `scripts/scan_strict_parity_history.mbtx`, `scripts/find_first_strict_parity_regression.mbtx`, `.github/workflows/*strict-parity*`), also run at least one local smoke command for the changed path.
 
 History/bisect workflow defaults:
 

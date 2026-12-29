@@ -1,0 +1,475 @@
+----
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/process",
+  "moonbitlang/core/async/stdio",
+  "moonbitlang/core/diff",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/env",
+  "moonbitlang/core/path",
+  "moonbitlang/core/string",
+}
+----
+
+// Copyright (c) 2026 International Digital Economy Academy
+// This program is made available under the terms of the Eclipse Public License 2.0.
+// SPDX-License-Identifier: EPL-2.0
+
+///|
+let input_candidates : Array[String] = [
+  "refs/graphviz/graphs/directed/{case}.gv", "refs/graphviz/graphs/undirected/{case}.gv",
+  "tests/layout/dot/{case}.dot", "refs/graphviz/doc/dotguide/{case}.dot", "refs/graphviz/doc/infosrc/{case}.dot",
+  "refs/graphviz/doc/infosrc/{case}.gv", "refs/graphviz/doc/neato/{case}.dot", "refs/graphviz/contrib/prune/{case}.gv",
+  "refs/graphviz/contrib/dirgraph/{case}.dot", "refs/graphviz/contrib/java-dot/{case}.dot",
+  "refs/graphviz/tests/{case}.dot", "refs/graphviz/tests/graphs/{case}.gv", "refs/graphviz/tests/share/{case}.gv",
+  "refs/graphviz/tests/windows/{case}.gv", "refs/graphviz/tests/regression_tests/{case}.gv",
+  "refs/graphviz/tests/regression_tests/shapes/reference/{case}.gv", "refs/graphviz/tests/linux.x86/{case}.gv",
+  "refs/graphviz/tests/nshare/{case}.gv", "refs/graphviz/tests/linux.i386/{case}.gv",
+  "refs/graphviz/tests/macosx/{case}.gv",
+]
+
+///|
+fn usage() -> String {
+  "usage: moon run scripts/check_capture_env_invariance.mbtx -- [--repo-root <path>] [--dot-bin <path>] [--formats dot xdot svg] [--cases <case>...] [--cases-file <path>] [--write-diff] [--jobs <n>]"
+}
+
+///|
+async fn infer_repo_root() -> String {
+  let args = @env.args()
+  if args.length() > 0 {
+    let exe = args[0]
+    match exe.rev_find("/_build/") {
+      Some(idx) => {
+        let script_dir = exe[:idx].to_owned()
+        let parent = @path.Path(script_dir).dirname().to_string()
+        if @fs.exists("\{parent}/moon.work") ||
+          @fs.exists("\{parent}/tests/capture_env_invariant_cases.txt") {
+          return @fs.realpath(parent)
+        }
+      }
+      None => ()
+    }
+  }
+  let cwd = @env.current_dir().unwrap_or(".")
+  @fs.realpath(cwd)
+}
+
+///|
+fn resolve_repo_path(repo_root : String, p : String) -> String {
+  if @path.Path(p).is_absolute() {
+    p
+  } else {
+    "\{repo_root}/\{p}"
+  }
+}
+
+///|
+async fn dot_binary(repo_root : String) -> String {
+  let cli_mod = "\{repo_root}/cli/moon.mod"
+  let is_workspace = if @fs.exists(cli_mod) {
+    let kind = @fs.kind(cli_mod) catch {
+      _ => return "\{repo_root}/_build/native/debug/build/cmd/dot/dot.exe"
+    }
+    kind is Regular
+  } else {
+    false
+  }
+  if is_workspace {
+    "\{repo_root}/_build/native/debug/build/moonbit-community/graphviz-cli/cmd/dot/dot.exe"
+  } else {
+    "\{repo_root}/_build/native/debug/build/cmd/dot/dot.exe"
+  }
+}
+
+///|
+async fn is_file_with_exact_name(path_str : String) -> Bool {
+  if !@fs.exists(path_str) {
+    return false
+  }
+  let kind = @fs.kind(path_str) catch { _ => return false }
+  guard kind is Regular else { return false }
+  let p = @path.Path(path_str)
+  let parent = p.dirname().to_string()
+  let base = p.basename().to_owned()
+  let entries = @fs.readdir(parent, include_hidden=true) catch {
+    _ => return false
+  }
+  entries.contains(base)
+}
+
+///|
+async fn resolve_input_path(repo_root : String, case_name : String) -> String {
+  for tmpl in input_candidates {
+    let rel = tmpl.replace(old="{case}", new=case_name)
+    let full = "\{repo_root}/\{rel}"
+    if is_file_with_exact_name(full) {
+      return full
+    }
+  }
+  fail("missing input for case: \{case_name}")
+}
+
+///|
+async fn load_case_names_deduped(path : String) -> Array[String] {
+  if !@fs.exists(path) {
+    fail("cases file not found: \{path}")
+  }
+  let raw = @fs.read_text(path)
+  let names : Array[String] = []
+  let seen : Map[String, Bool] = Map([])
+  for raw_line in raw.split("\n") {
+    let line = raw_line.trim().to_owned()
+    if line.is_empty() || line.has_prefix("#") {
+      continue
+    }
+    if seen.contains(line) {
+      continue
+    }
+    seen[line] = true
+    names.push(line)
+  }
+  if names.is_empty() {
+    fail("empty case list: \{path}")
+  }
+  names
+}
+
+///|
+fn dedupe_names(names : Array[String]) -> Array[String] {
+  let out : Array[String] = []
+  let seen : Map[String, Bool] = Map([])
+  for n in names {
+    if !seen.contains(n) {
+      seen[n] = true
+      out.push(n)
+    }
+  }
+  out
+}
+
+///|
+fn decode_lossy(data : Bytes) -> String {
+  @utf8.decode_lossy(data)
+}
+
+///|
+fn split_lines_simple(text : String) -> Array[String] {
+  if text.is_empty() {
+    return []
+  }
+  let raw : Array[String] = []
+  for part in text.split("\n") {
+    raw.push(part.to_owned())
+  }
+  if raw.length() > 0 && raw[raw.length() - 1].is_empty() {
+    let _ = raw.pop()
+  }
+  raw
+}
+
+///|
+async fn maybe_write_diff(
+  repo_root : String,
+  fmt : String,
+  case_name : String,
+  expected : Bytes,
+  actual : Bytes,
+) -> Unit {
+  let base = "\{repo_root}/target/capture-env-invariance"
+  let expected_dir = "\{base}/expected/\{fmt}"
+  let actual_dir = "\{base}/actual/\{fmt}"
+  let diff_dir = "\{base}/diff/\{fmt}"
+  @fs.mkdir(expected_dir, recursive=true, allow_existing=true)
+  @fs.mkdir(actual_dir, recursive=true, allow_existing=true)
+  @fs.mkdir(diff_dir, recursive=true, allow_existing=true)
+  @fs.write_binary(
+    "\{expected_dir}/\{case_name}.\{fmt}",
+    expected,
+    create_mode=CreateOrTruncate,
+  )
+  @fs.write_binary(
+    "\{actual_dir}/\{case_name}.\{fmt}",
+    actual,
+    create_mode=CreateOrTruncate,
+  )
+  let expected_lines = split_lines_simple(decode_lossy(expected))
+  let actual_lines = split_lines_simple(decode_lossy(actual))
+  let d = @diff.Diff(old=expected_lines, new=actual_lines)
+  let hunks = d.group(context=3)
+  let buf = StringBuilder()
+  if !hunks.is_empty() {
+    buf.write_string("--- expected/\{fmt}/\{case_name}.\{fmt}\n")
+    buf.write_string("+++ actual/\{fmt}/\{case_name}.\{fmt}\n")
+    for h in hunks {
+      buf.write_string(h.render(show=fn(s) { s }))
+    }
+  }
+  @fs.write_text(
+    "\{diff_dir}/\{case_name}.diff",
+    buf.to_string(),
+    create_mode=CreateOrTruncate,
+  )
+}
+
+///|
+async fn run_case(
+  dot_bin : String,
+  repo_root : String,
+  fmt : String,
+  input_path : String,
+  env_map : Map[String, String],
+  capture : Bool,
+) -> Bytes {
+  let proc = @process.run(
+    dot_bin,
+    ["-Kdot", "-T\{fmt}", input_path],
+    cwd=repo_root,
+    extra_env=env_map,
+    inherit_env=false,
+    stdout=Collect,
+    stderr=Collect,
+    accepted_exit_code=fn(_) { true },
+  )
+  if proc.exit_code != 0 {
+    let stderr = decode_lossy(proc.stderr_binary()).trim().to_owned()
+    let detail = if stderr.is_empty() { "(no stderr)" } else { stderr }
+    let mode = if capture { "capture=1" } else { "capture=0" }
+    fail("dot failed (\{mode}) for \{fmt} \{input_path}: \{detail}")
+  }
+  proc.stdout_binary()
+}
+
+///|
+struct PairResult {
+  fmt : String
+  case_name : String
+  matched : Bool
+}
+
+///|
+async fn compare_case(
+  dot_bin : String,
+  repo_root : String,
+  fmt : String,
+  case_name : String,
+  env_without_capture : Map[String, String],
+  env_with_capture : Map[String, String],
+  write_diff : Bool,
+) -> PairResult {
+  let input_path = resolve_input_path(repo_root, case_name)
+  let base = run_case(
+    dot_bin, repo_root, fmt, input_path, env_without_capture, false,
+  )
+  let capture = run_case(
+    dot_bin, repo_root, fmt, input_path, env_with_capture, true,
+  )
+  let matched = base == capture
+  if !matched && write_diff {
+    maybe_write_diff(repo_root, fmt, case_name, base, capture)
+  }
+  { fmt, case_name, matched, }
+}
+
+///|
+async fn detect_default_jobs() -> Int32 {
+  let res = @process.run(
+    "getconf",
+    ["_NPROCESSORS_ONLN"],
+    stdout=Collect,
+    stderr=Discard,
+    accepted_exit_code=fn(_) { true },
+  ) catch {
+    _ => return 4
+  }
+  if res.exit_code == 0 {
+    let text = res.stdout_text() catch { _ => "" }
+    let n = @string.parse_int(text.trim()) catch { _ => 4 }
+    if n < 1 {
+      1
+    } else if n > 8 {
+      8
+    } else {
+      n
+    }
+  } else {
+    4
+  }
+}
+
+///|
+fn main {
+  let args = @env.args()
+  let mut repo_root_arg : String? = None
+  let mut dot_bin_arg : String? = None
+  let mut formats : Array[String] = ["dot"]
+  let mut cases_cli : Array[String]? = None
+  let mut cases_file = "tests/capture_env_invariant_cases.txt"
+  let mut write_diff = false
+  let mut jobs_arg : Int32? = None
+  let mut i = 1
+  while i < args.length() {
+    let arg = args[i]
+    if arg == "-h" || arg == "--help" {
+      println(usage())
+      return
+    } else if arg == "--repo-root" {
+      if i + 1 >= args.length() {
+        @stdio.stderr.text.write("missing value for --repo-root\n")
+        @env.exit(2)
+      }
+      repo_root_arg = Some(args[i + 1])
+      i += 2
+    } else if arg == "--dot-bin" {
+      if i + 1 >= args.length() {
+        @stdio.stderr.text.write("missing value for --dot-bin\n")
+        @env.exit(2)
+      }
+      dot_bin_arg = Some(args[i + 1])
+      i += 2
+    } else if arg == "--cases-file" {
+      if i + 1 >= args.length() {
+        @stdio.stderr.text.write("missing value for --cases-file\n")
+        @env.exit(2)
+      }
+      cases_file = args[i + 1]
+      i += 2
+    } else if arg == "--write-diff" {
+      write_diff = true
+      i += 1
+    } else if arg == "--jobs" {
+      if i + 1 >= args.length() {
+        @stdio.stderr.text.write("missing value for --jobs\n")
+        @env.exit(2)
+      }
+      jobs_arg = Some(
+        @string.parse_int(args[i + 1]) catch {
+          _ => {
+            @stdio.stderr.text.write(
+              "invalid integer for --jobs: \{args[i + 1]}\n",
+            )
+            @env.exit(2)
+          }
+        },
+      )
+      i += 2
+    } else if arg == "--formats" {
+      let vals : Array[String] = []
+      i += 1
+      while i < args.length() && !args[i].has_prefix("-") {
+        let f = args[i]
+        if f != "dot" && f != "xdot" && f != "svg" {
+          @stdio.stderr.text.write("invalid format: \{f}\n")
+          @env.exit(2)
+        }
+        vals.push(f)
+        i += 1
+      }
+      if vals.is_empty() {
+        @stdio.stderr.text.write(
+          "error: --formats requires at least one format\n",
+        )
+        @env.exit(2)
+      }
+      formats = vals
+    } else if arg == "--cases" {
+      let vals : Array[String] = []
+      i += 1
+      while i < args.length() && !args[i].has_prefix("-") {
+        vals.push(args[i])
+        i += 1
+      }
+      if vals.is_empty() {
+        @stdio.stderr.text.write("error: --cases requires at least one case\n")
+        @env.exit(2)
+      }
+      cases_cli = Some(vals)
+    } else {
+      @stdio.stderr.text.write("unknown argument: \{arg}\n\{usage()}\n")
+      @env.exit(2)
+    }
+  }
+  let repo_root = match repo_root_arg {
+    Some(r) => @fs.realpath(r)
+    None => infer_repo_root()
+  }
+  let dot_candidate = match dot_bin_arg {
+    Some(p) => resolve_repo_path(repo_root, p)
+    None => dot_binary(repo_root)
+  }
+  if !@fs.exists(dot_candidate) {
+    fail("dot binary not found: \{dot_candidate}")
+  }
+  let dot_bin = @fs.realpath(dot_candidate)
+  let cases = match cases_cli {
+    Some(c) => dedupe_names(c)
+    None => load_case_names_deduped(resolve_repo_path(repo_root, cases_file))
+  }
+  let base_env = @env.get_env_vars()
+  let env_without_capture : Map[String, String] = Map([])
+  let env_with_capture : Map[String, String] = Map([])
+  for k, v in base_env {
+    if k != "DOT_CAPTURE_ORDERING_INPUTS" {
+      env_without_capture[k] = v
+      env_with_capture[k] = v
+    }
+  }
+  env_with_capture["DOT_CAPTURE_ORDERING_INPUTS"] = "1"
+  let default_jobs = match jobs_arg {
+    Some(j) => j
+    None => detect_default_jobs()
+  }
+  let jobs = if default_jobs < 1 { 1 } else { default_jobs }
+  let results_by_fmt : Map[String, Map[String, Bool]] = Map([])
+  for fmt in formats {
+    results_by_fmt[fmt] = Map([])
+  }
+  if jobs == 1 || cases.length() <= 1 {
+    for fmt in formats {
+      for case_name in cases {
+        let r = compare_case(
+          dot_bin, repo_root, fmt, case_name, env_without_capture, env_with_capture,
+          write_diff,
+        )
+        results_by_fmt[r.fmt][r.case_name] = r.matched
+      }
+    }
+  } else {
+    let tasks : Array[async () -> PairResult] = []
+    for fmt in formats {
+      for case_name in cases {
+        tasks.push(async fn() {
+          compare_case(
+            dot_bin, repo_root, fmt, case_name, env_without_capture, env_with_capture,
+            write_diff,
+          )
+        })
+      }
+    }
+    let all_results = @async.all(tasks, max_concurrency=jobs)
+    for r in all_results {
+      results_by_fmt[r.fmt][r.case_name] = r.matched
+    }
+  }
+  let mut has_failures = false
+  for fmt in formats {
+    let fmt_map = results_by_fmt[fmt]
+    let mismatches : Array[String] = []
+    for case_name in cases {
+      if !fmt_map.get(case_name).unwrap_or(true) {
+        mismatches.push(case_name)
+      }
+    }
+    println(
+      "format=\{fmt} total=\{cases.length()} mismatches=\{mismatches.length()}",
+    )
+    if !mismatches.is_empty() {
+      has_failures = true
+      let joined = mismatches.join(" ")
+      println("  \{joined}")
+    }
+  }
+  if has_failures {
+    @env.exit(1)
+  }
+}

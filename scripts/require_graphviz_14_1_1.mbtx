@@ -1,0 +1,93 @@
+----
+import {
+  "moonbitlang/core/env",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/process",
+  "moonbitlang/core/async/stdio",
+}
+----
+
+// Copyright (c) 2026 International Digital Economy Academy
+// This program is made available under the terms of the Eclipse Public License 2.0.
+// SPDX-License-Identifier: EPL-2.0
+
+///|
+async fn is_regular_file(path : String) -> Bool {
+  if !@fs.exists(path) {
+    return false
+  }
+  let kind = @fs.kind(path) catch { _ => return false }
+  kind is Regular
+}
+
+///|
+async fn resolve_dot_bin(dot_bin : String) -> String? {
+  if is_regular_file(dot_bin) {
+    return Some(dot_bin)
+  }
+  if dot_bin.contains("/") {
+    return None
+  }
+  match @env.get_env_var("PATH") {
+    Some(path_env) =>
+      for dir in path_env.split(":") {
+        let dir_str = dir.to_owned()
+        if dir_str.is_empty() {
+          continue
+        }
+        let candidate = "\{dir_str}/\{dot_bin}"
+        if is_regular_file(candidate) {
+          return Some(candidate)
+        }
+      }
+    None => ()
+  }
+  None
+}
+
+///|
+fn main {
+  let args = @env.args()
+  if args.length() != 2 {
+    @stdio.stderr.text.write(
+      "usage: moon run scripts/require_graphviz_14_1_1.mbtx -- <external-graphviz-dot-bin>\n",
+    )
+    @env.exit(2)
+  }
+  let requested = args[1]
+  if requested == "-h" || requested == "--help" {
+    println(
+      "usage: moon run scripts/require_graphviz_14_1_1.mbtx -- <external-graphviz-dot-bin>",
+    )
+    return
+  }
+  let dot_bin = match resolve_dot_bin(requested) {
+    Some(p) => p
+    None => {
+      @stdio.stderr.text.write("Graphviz dot binary not found: \{requested}\n")
+      @env.exit(1)
+    }
+  }
+  let res = @process.run(dot_bin, ["-V"], stdout=Collect, stderr=Collect, accepted_exit_code=fn(
+    _,
+  ) {
+    true
+  }) catch {
+    err => {
+      @stdio.stderr.text.write(
+        "failed to execute Graphviz dot binary \{dot_bin}: \{err}\n",
+      )
+      @env.exit(1)
+    }
+  }
+  let out = res.stdout_text() catch { _ => "" }
+  let err_out = res.stderr_text() catch { _ => "" }
+  let version = "\{out}\{err_out}".trim().to_owned()
+  if res.exit_code != 0 || !version.contains("graphviz version 14.1.1") {
+    @stdio.stderr.text.write(
+      "strict parity fixtures require external Graphviz 14.1.1; got: \{version}\n",
+    )
+    @env.exit(1)
+  }
+  println(dot_bin)
+}

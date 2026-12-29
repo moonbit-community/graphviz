@@ -1,0 +1,242 @@
+----
+import {
+  "moonbitlang/core/env",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/process",
+  "moonbitlang/core/async/stdio",
+  "moonbitlang/core/json",
+  "moonbitlang/core/path",
+}
+----
+
+// Copyright (c) 2026 International Digital Economy Academy
+// This program is made available under the terms of the Eclipse Public License 2.0.
+// SPDX-License-Identifier: EPL-2.0
+
+///|
+struct OverrideEntry {
+  font : String
+  size : Double
+  text : String
+  width : Double
+  height : Double
+  yoffset_layout : Double
+  yoffset_centerline : Double
+}
+
+///|
+async fn infer_repo_root() -> String {
+  let args = @env.args()
+  if args.length() > 0 {
+    let exe = args[0]
+    match exe.rev_find("/_build/") {
+      Some(idx) => {
+        let script_dir = exe[:idx].to_owned()
+        let parent = @path.Path(script_dir).dirname().to_string()
+        if @fs.exists("\{parent}/moon.work") ||
+          @fs.exists("\{parent}/graphviz/text/heuristic/font_metrics") {
+          return @fs.realpath(parent)
+        }
+      }
+      None => ()
+    }
+  }
+  let cwd = @env.current_dir().unwrap_or(".")
+  @fs.realpath(cwd)
+}
+
+///|
+fn json_req_string(obj : Map[String, Json], key : String) -> String raise {
+  match obj.get(key) {
+    Some(String(s)) => s
+    _ => fail("missing string field: \{key}")
+  }
+}
+
+///|
+fn json_req_double(obj : Map[String, Json], key : String) -> Double raise {
+  match obj.get(key) {
+    Some(Number(n, ..)) => n
+    _ => fail("missing numeric field: \{key}")
+  }
+}
+
+///|
+fn fmt_float(value : Double) -> String {
+  let text = value.to_string()
+  if !text.contains(".") && !text.contains("e") && !text.contains("E") {
+    "\{text}.0"
+  } else {
+    text
+  }
+}
+
+///|
+fn lex_compare(a : String, b : String) -> Int32 {
+  let n = if a.length() < b.length() { a.length() } else { b.length() }
+  for i in 0..<n {
+    let ca = a.code_unit_at(i).to_int()
+    let cb = b.code_unit_at(i).to_int()
+    if ca != cb {
+      return ca - cb
+    }
+  }
+  a.length() - b.length()
+}
+
+///|
+fn fmt_json_ascii_string(s : String) -> String {
+  let buf = StringBuilder()
+  buf.write_char('"')
+  for ch in s {
+    let code = ch.to_int()
+    if ch == '"' {
+      buf.write_string("\\\"")
+    } else if ch == '\\' {
+      buf.write_string("\\\\")
+    } else if ch == '\b' {
+      buf.write_string("\\b")
+    } else if ch == '\f' {
+      buf.write_string("\\f")
+    } else if ch == '\n' {
+      buf.write_string("\\n")
+    } else if ch == '\r' {
+      buf.write_string("\\r")
+    } else if ch == '\t' {
+      buf.write_string("\\t")
+    } else if code < 0x20 || code > 0x7E {
+      let hex = "0123456789abcdef"
+      if code <= 0xFFFF {
+        buf.write_string("\\u")
+        buf.write_char(hex.get_char((code >> 12) & 0xF).unwrap())
+        buf.write_char(hex.get_char((code >> 8) & 0xF).unwrap())
+        buf.write_char(hex.get_char((code >> 4) & 0xF).unwrap())
+        buf.write_char(hex.get_char(code & 0xF).unwrap())
+      } else {
+        let cp = code - 0x10000
+        let hi = 0xD800 + (cp >> 10)
+        let lo = 0xDC00 + (cp & 0x3FF)
+        buf.write_string("\\u")
+        buf.write_char(hex.get_char((hi >> 12) & 0xF).unwrap())
+        buf.write_char(hex.get_char((hi >> 8) & 0xF).unwrap())
+        buf.write_char(hex.get_char((hi >> 4) & 0xF).unwrap())
+        buf.write_char(hex.get_char(hi & 0xF).unwrap())
+        buf.write_string("\\u")
+        buf.write_char(hex.get_char((lo >> 12) & 0xF).unwrap())
+        buf.write_char(hex.get_char((lo >> 8) & 0xF).unwrap())
+        buf.write_char(hex.get_char((lo >> 4) & 0xF).unwrap())
+        buf.write_char(hex.get_char(lo & 0xF).unwrap())
+      }
+    } else {
+      buf.write_char(ch)
+    }
+  }
+  buf.write_char('"')
+  buf.to_string()
+}
+
+///|
+fn main {
+  let args = @env.args()
+  if args.length() == 2 && (args[1] == "-h" || args[1] == "--help") {
+    println("usage: moon run scripts/generate_textspan_overrides.mbtx")
+    return
+  }
+  let repo_root = infer_repo_root()
+  let input_path = match @env.get_env_var("INPUT_PATH") {
+    Some(p) if !p.is_empty() => p
+    _ =>
+      "\{repo_root}/graphviz/text/heuristic/font_metrics/textspan_overrides.jsonl"
+  }
+  let output_path = match @env.get_env_var("OUTPUT_PATH") {
+    Some(p) if !p.is_empty() => p
+    _ =>
+      "\{repo_root}/graphviz/text/heuristic/font_metrics/textspan_overrides.generated.mbt"
+  }
+  if !@fs.exists(input_path) {
+    @stdio.stderr.text.write("textspan fixtures not found at \{input_path}\n")
+    @env.exit(1)
+  }
+  let raw = @fs.read_text(input_path)
+  let entries : Map[(String, Double, String), OverrideEntry] = Map([])
+  for raw_line in raw.split("\n") {
+    let line = raw_line.trim().to_owned()
+    if line.is_empty() {
+      continue
+    }
+    let parsed = @json.parse(line)
+    let obj : Map[String, Json] = match parsed {
+      Object(m) => m
+      _ => fail("expected JSON object in textspan_overrides.jsonl")
+    }
+    let font = json_req_string(obj, "font")
+    let size = json_req_double(obj, "size")
+    let text = json_req_string(obj, "text")
+    let entry : OverrideEntry = {
+      font,
+      size,
+      text,
+      width: json_req_double(obj, "width"),
+      height: json_req_double(obj, "height"),
+      yoffset_layout: json_req_double(obj, "yoffset_layout"),
+      yoffset_centerline: json_req_double(obj, "yoffset_centerline"),
+    }
+    entries[(font, size, text)] = entry
+  }
+  let ordered : Array[OverrideEntry] = []
+  for _, entry in entries {
+    ordered.push(entry)
+  }
+  ordered.sort_by(fn(a, b) {
+    let fc = lex_compare(a.font, b.font)
+    if fc != 0 {
+      return fc
+    }
+    let sc = a.size.compare(b.size)
+    if sc != 0 {
+      return sc
+    }
+    lex_compare(a.text, b.text)
+  })
+  let chunk_size = 512
+  let chunk_count = (ordered.length() + chunk_size - 1) / chunk_size
+  let entry_type = "Array[(String, Double, String, Double, Double, Double, Double)]"
+  let out = StringBuilder()
+  out.write_string("///|\n")
+  out.write_string("/// Overrides captured from Graphviz textspan fixtures.\n")
+  out.write_string(
+    "/// Regenerate with: moon run scripts/generate_textspan_overrides.mbtx\n",
+  )
+  out.write_string("pub let textspan_overrides_data : \{entry_type} = [\n")
+  for chunk in 0..<chunk_count {
+    out.write_string("  ..textspan_overrides_chunk_\{chunk}(),\n")
+  }
+  out.write_string("]\n")
+  for index, item in ordered {
+    if index % chunk_size == 0 {
+      out.write_string(
+        "\n///|\nfn textspan_overrides_chunk_\{index / chunk_size}() -> \{entry_type} {\n[\n",
+      )
+    }
+    out.write_string("  (")
+    out.write_string(fmt_json_ascii_string(item.font))
+    out.write_string(", ")
+    out.write_string(fmt_float(item.size))
+    out.write_string(", ")
+    out.write_string(fmt_json_ascii_string(item.text))
+    out.write_string(", ")
+    out.write_string(fmt_float(item.width))
+    out.write_string(", ")
+    out.write_string(fmt_float(item.height))
+    out.write_string(", ")
+    out.write_string(fmt_float(item.yoffset_layout))
+    out.write_string(", ")
+    out.write_string(fmt_float(item.yoffset_centerline))
+    out.write_string("),\n")
+    if (index + 1) % chunk_size == 0 || index + 1 == ordered.length() {
+      out.write_string("]\n}\n")
+    }
+  }
+  @fs.write_text(output_path, out.to_string(), create_mode=CreateOrTruncate)
+  let _ = @process.run("moon", ["fmt", output_path], cwd=repo_root)
+}

@@ -1,0 +1,141 @@
+----
+import {
+  "moonbitlang/core/env",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/process",
+  "moonbitlang/core/async/stdio",
+  "moonbitlang/core/path",
+}
+----
+
+// Copyright (c) 2026 International Digital Economy Academy
+// This program is made available under the terms of the Eclipse Public License 2.0.
+// SPDX-License-Identifier: EPL-2.0
+
+///|
+async fn infer_repo_root() -> String {
+  let args = @env.args()
+  if args.length() > 0 {
+    let exe = args[0]
+    match exe.rev_find("/_build/") {
+      Some(idx) => {
+        let script_dir = exe[:idx].to_owned()
+        let parent = @path.Path(script_dir).dirname().to_string()
+        if @fs.exists("\{parent}/moon.work") ||
+          @fs.exists("\{parent}/tests/render/xdot/cases.txt") {
+          return @fs.realpath(parent)
+        }
+      }
+      None => ()
+    }
+  }
+  let cwd = @env.current_dir().unwrap_or(".")
+  @fs.realpath(cwd)
+}
+
+///|
+async fn resolve_input_for_case(
+  repo_root : String,
+  case_name : String,
+) -> String {
+  let res = @process.run(
+    "moon",
+    [
+      "run",
+      "\{repo_root}/scripts/snapshot_inputs.mbtx",
+      "--",
+      "--repo-root",
+      repo_root,
+      "--case",
+      case_name,
+    ],
+    stdout=Collect,
+    stderr=Inherit,
+    accepted_exit_code=fn(_) { true },
+  )
+  if res.exit_code != 0 {
+    @env.exit(res.exit_code)
+  }
+  res.stdout_text().trim().to_owned()
+}
+
+///|
+fn main {
+  let args = @env.args()
+  if args.length() == 2 && (args[1] == "-h" || args[1] == "--help") {
+    println(
+      "usage: DOT_BIN=/path/to/graphviz-14.1.1/dot moon run scripts/generate_xdot_snapshots.mbtx",
+    )
+    return
+  }
+  let requested_dot = match @env.get_env_var("DOT_BIN") {
+    Some(v) if !v.is_empty() => v
+    _ => {
+      @stdio.stderr.text.write(
+        "set DOT_BIN to an external Graphviz 14.1.1 dot binary\n",
+      )
+      @env.exit(1)
+    }
+  }
+  let repo_root = infer_repo_root()
+  let req_res = @process.run(
+    "moon",
+    [
+      "run",
+      "\{repo_root}/scripts/require_graphviz_14_1_1.mbtx",
+      "--",
+      requested_dot,
+    ],
+    stdout=Collect,
+    stderr=Inherit,
+    accepted_exit_code=fn(_) { true },
+  )
+  if req_res.exit_code != 0 {
+    @env.exit(req_res.exit_code)
+  }
+  let dot_bin = req_res.stdout_text().trim().to_owned()
+  let fixture_dir = "\{repo_root}/tests/render/xdot"
+  let manifest_path = "\{fixture_dir}/cases.txt"
+  if !@fs.exists(fixture_dir) {
+    @stdio.stderr.text.write("fixture dir not found: \{fixture_dir}\n")
+    @env.exit(1)
+  }
+  if !@fs.exists(manifest_path) {
+    @stdio.stderr.text.write("case manifest not found: \{manifest_path}\n")
+    @env.exit(1)
+  }
+  let raw = @fs.read_text(manifest_path)
+  let case_names : Array[String] = []
+  for raw_line in raw.split("\n") {
+    let trimmed_end = raw_line.trim_end().to_owned()
+    let trimmed = trimmed_end.trim().to_owned()
+    if trimmed.is_empty() || trimmed.has_prefix("#") {
+      continue
+    }
+    case_names.push(trimmed_end)
+  }
+  if case_names.is_empty() {
+    @stdio.stderr.text.write("no xdot cases listed in \{manifest_path}\n")
+    @env.exit(1)
+  }
+  for case_name in case_names {
+    let input_path = resolve_input_for_case(repo_root, case_name)
+    let output_path = "\{fixture_dir}/\{case_name}.xdot"
+    let res = @process.run(
+      dot_bin,
+      ["-Txdot", input_path],
+      stdout=Collect,
+      stderr=Inherit,
+    )
+    @fs.write_binary(
+      output_path,
+      res.stdout_binary(),
+      create_mode=CreateOrTruncate,
+    )
+    let rel = match output_path.strip_prefix("\{repo_root}/") {
+      Some(r) => r.to_owned()
+      None => output_path
+    }
+    println("wrote \{rel}")
+  }
+}

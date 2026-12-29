@@ -1,6 +1,6 @@
 ///|
 /// Overrides captured from Graphviz textspan fixtures.
-/// Regenerate with: bash scripts/generate_textspan_overrides.sh
+/// Regenerate with: moon run scripts/generate_textspan_overrides.mbtx
 pub let textspan_overrides_data : Array[
   (String, Double, String, Double, Double, Double, Double),
 ] = [

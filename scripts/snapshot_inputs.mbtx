@@ -1,0 +1,130 @@
+----
+import {
+  "moonbitlang/core/env",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/stdio",
+  "moonbitlang/core/path",
+}
+----
+
+// Copyright (c) 2026 International Digital Economy Academy
+// This program is made available under the terms of the Eclipse Public License 2.0.
+// SPDX-License-Identifier: EPL-2.0
+
+///|
+/// Canonical strict-parity snapshot input candidate templates.
+let input_candidates : Array[String] = [
+  "refs/graphviz/graphs/directed/{case}.gv", "refs/graphviz/graphs/undirected/{case}.gv",
+  "tests/layout/dot/{case}.dot", "refs/graphviz/doc/dotguide/{case}.dot", "refs/graphviz/doc/infosrc/{case}.dot",
+  "refs/graphviz/doc/infosrc/{case}.gv", "refs/graphviz/doc/neato/{case}.dot", "refs/graphviz/contrib/prune/{case}.gv",
+  "refs/graphviz/contrib/dirgraph/{case}.dot", "refs/graphviz/contrib/java-dot/{case}.dot",
+  "refs/graphviz/tests/{case}.dot", "refs/graphviz/tests/graphs/{case}.gv", "refs/graphviz/tests/share/{case}.gv",
+  "refs/graphviz/tests/windows/{case}.gv", "refs/graphviz/tests/regression_tests/{case}.gv",
+  "refs/graphviz/tests/regression_tests/shapes/reference/{case}.gv", "refs/graphviz/tests/linux.x86/{case}.gv",
+  "refs/graphviz/tests/nshare/{case}.gv", "refs/graphviz/tests/linux.i386/{case}.gv",
+  "refs/graphviz/tests/macosx/{case}.gv",
+]
+
+///|
+fn usage() -> String {
+  "usage: moon run scripts/snapshot_inputs.mbtx -- [--repo-root <path>] --case <case>"
+}
+
+///|
+async fn infer_repo_root() -> String {
+  let args = @env.args()
+  if args.length() > 0 {
+    let exe = args[0]
+    match exe.rev_find("/_build/") {
+      Some(idx) => {
+        let script_dir = exe[:idx].to_owned()
+        let parent = @path.Path(script_dir).dirname().to_string()
+        if @fs.exists("\{parent}/moon.work") ||
+          @fs.exists("\{parent}/tests/layout/dot/cases.txt") {
+          return @fs.realpath(parent)
+        }
+      }
+      None => ()
+    }
+  }
+  let cwd = @env.current_dir().unwrap_or(".")
+  @fs.realpath(cwd)
+}
+
+///|
+async fn is_file_with_exact_name(path_str : String) -> Bool {
+  if !@fs.exists(path_str) {
+    return false
+  }
+  let kind = @fs.kind(path_str) catch { _ => return false }
+  guard kind is Regular else { return false }
+  let p = @path.Path(path_str)
+  let parent = p.dirname().to_string()
+  let base = p.basename().to_owned()
+  let entries = @fs.readdir(parent, include_hidden=true) catch {
+    _ => return false
+  }
+  entries.contains(base)
+}
+
+///|
+async fn resolve_input_path(repo_root : String, case_name : String) -> String? {
+  for tmpl in input_candidates {
+    let rel = tmpl.replace(old="{case}", new=case_name)
+    let full = "\{repo_root}/\{rel}"
+    if is_file_with_exact_name(full) {
+      return Some(full)
+    }
+  }
+  None
+}
+
+///|
+fn main {
+  let args = @env.args()
+  let mut repo_root_arg : String? = None
+  let mut case_arg : String? = None
+  let mut i = 1
+  while i < args.length() {
+    let arg = args[i]
+    if arg == "-h" || arg == "--help" {
+      println(usage())
+      return
+    } else if arg == "--repo-root" {
+      if i + 1 >= args.length() {
+        @stdio.stderr.text.write("missing value for --repo-root\n")
+        @env.exit(2)
+      }
+      repo_root_arg = Some(args[i + 1])
+      i += 2
+    } else if arg == "--case" {
+      if i + 1 >= args.length() {
+        @stdio.stderr.text.write("missing value for --case\n")
+        @env.exit(2)
+      }
+      case_arg = Some(args[i + 1])
+      i += 2
+    } else {
+      @stdio.stderr.text.write("unknown argument: \{arg}\n\{usage()}\n")
+      @env.exit(2)
+    }
+  }
+  let case_name = match case_arg {
+    Some(v) => v
+    None => {
+      @stdio.stderr.text.write("error: --case is required\n\{usage()}\n")
+      @env.exit(2)
+    }
+  }
+  let repo_root = match repo_root_arg {
+    Some(r) => @fs.realpath(r)
+    None => infer_repo_root()
+  }
+  match resolve_input_path(repo_root, case_name) {
+    Some(path) => println(path)
+    None => {
+      @stdio.stderr.text.write("missing input for case: \{case_name}\n")
+      @env.exit(1)
+    }
+  }
+}

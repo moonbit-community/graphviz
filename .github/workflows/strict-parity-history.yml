@@ -50,7 +50,7 @@ jobs:
         run: moon version --all
 
       - name: Validate strict parity case lists
-        run: scripts/check_strict_parity_case_lists.py
+        run: moon run scripts/check_strict_parity_case_lists.mbtx
 
       - name: Scan strict parity history
         id: run_history
@@ -72,7 +72,7 @@ jobs:
             read -r -a focus <<< "${{ inputs.focus_cases }}"
             args+=(--focus "${focus[@]}")
           fi
-          scripts/scan_strict_parity_history.py "${args[@]}" \
+          moon run scripts/scan_strict_parity_history.mbtx -- "${args[@]}" \
             | tee target/strict-parity-history/scan.log
           rc=${PIPESTATUS[0]}
           echo "exit_code=${rc}" >> "$GITHUB_OUTPUT"

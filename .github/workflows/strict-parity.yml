@@ -71,7 +71,7 @@ jobs:
 
       - name: Ordering-input capture environment invariance
         run: |
-          scripts/check_capture_env_invariance.py \
+          moon run scripts/check_capture_env_invariance.mbtx -- \
             --dot-bin _build/native/debug/build/moonbit-community/graphviz-cli/cmd/dot/dot.exe \
             --formats dot xdot svg \
             --cases-file tests/capture_env_invariant_cases.txt
@@ -80,21 +80,21 @@ jobs:
         run: moon test cli/integration/svg/render_test.mbt --target native --filter "render_svg keeps trapeziumlr node families as polygons"
 
       - name: Validate strict parity case lists
-        run: scripts/check_strict_parity_case_lists.py
+        run: moon run scripts/check_strict_parity_case_lists.mbtx
 
       - name: Strict parity sentinel cases
         continue-on-error: true
-        run: scripts/check_strict_parity.py --formats dot xdot svg --focus-file tests/strict_parity_sentinel_cases.txt
+        run: moon run scripts/check_strict_parity.mbtx -- --formats dot xdot svg --focus-file tests/strict_parity_sentinel_cases.txt
 
       - name: Strict parity history focus cases
         continue-on-error: true
-        run: scripts/check_strict_parity.py --formats dot xdot svg --focus-file tests/strict_parity_history_focus_cases.txt
+        run: moon run scripts/check_strict_parity.mbtx -- --formats dot xdot svg --focus-file tests/strict_parity_history_focus_cases.txt
 
       - name: Strict parity full corpus
         shell: bash
         run: |
           set +e
-          scripts/check_strict_parity.py \
+          moon run scripts/check_strict_parity.mbtx -- \
             --formats dot xdot svg \
             --write-actual \
             --write-diff \
@@ -119,7 +119,7 @@ jobs:
         if: always() && github.event_name == 'pull_request'
         run: |
           mkdir -p target/strict-parity
-          scripts/build_strict_parity_comment.py \
+          moon run scripts/build_strict_parity_comment.mbtx -- \
             --report target/strict-parity/report.json \
             --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
             --artifact-name "strict-parity-report-${{ github.run_id }}" \

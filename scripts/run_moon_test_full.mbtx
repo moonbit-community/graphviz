@@ -1,0 +1,300 @@
+----
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/process",
+  "moonbitlang/core/async/stdio",
+  "moonbitlang/core/env",
+  "moonbitlang/core/path",
+}
+----
+
+// Copyright (c) 2026 International Digital Economy Academy
+// This program is made available under the terms of the Eclipse Public License 2.0.
+// SPDX-License-Identifier: EPL-2.0
+
+///|
+async fn infer_repo_root() -> String {
+  let args = @env.args()
+  if args.length() > 0 {
+    let exe = args[0]
+    match exe.rev_find("/_build/") {
+      Some(idx) => {
+        let script_dir = exe[:idx].to_owned()
+        let parent = @path.Path(script_dir).dirname().to_string()
+        if @fs.exists("\{parent}/moon.work") ||
+          @fs.exists("\{parent}/scripts/check_strict_parity.mbtx") {
+          return @fs.realpath(parent)
+        }
+      }
+      None => ()
+    }
+  }
+  let cwd = @env.current_dir().unwrap_or(".")
+  @fs.realpath(cwd)
+}
+
+///|
+async fn detect_cpus() -> String {
+  let res1 = @process.run(
+    "getconf",
+    ["_NPROCESSORS_ONLN"],
+    stdout=Collect,
+    stderr=Discard,
+    accepted_exit_code=fn(_) { true },
+  ) catch {
+    _ => {
+      let res2 = @process.run(
+        "sysctl",
+        ["-n", "hw.ncpu"],
+        stdout=Collect,
+        stderr=Discard,
+        accepted_exit_code=fn(_) { true },
+      ) catch {
+        _ => return "8"
+      }
+      let s = (res2.stdout_text() catch { _ => "" }).trim().to_owned()
+      return if res2.exit_code == 0 && !s.is_empty() { s } else { "8" }
+    }
+  }
+  if res1.exit_code == 0 {
+    let s = (res1.stdout_text() catch { _ => "" }).trim().to_owned()
+    if !s.is_empty() {
+      return s
+    }
+  }
+  let res2 = @process.run(
+    "sysctl",
+    ["-n", "hw.ncpu"],
+    stdout=Collect,
+    stderr=Discard,
+    accepted_exit_code=fn(_) { true },
+  ) catch {
+    _ => return "8"
+  }
+  let s = (res2.stdout_text() catch { _ => "" }).trim().to_owned()
+  if res2.exit_code == 0 && !s.is_empty() {
+    s
+  } else {
+    "8"
+  }
+}
+
+///|
+async fn find_in_path(name : String) -> String? {
+  match @env.get_env_var("PATH") {
+    Some(path_env) =>
+      for dir in path_env.split(":") {
+        let dir_str = dir.to_owned()
+        if dir_str.is_empty() {
+          continue
+        }
+        let candidate = "\{dir_str}/\{name}"
+        if @fs.exists(candidate) {
+          let kind = @fs.kind(candidate) catch { _ => continue }
+          if kind is Regular {
+            return Some(candidate)
+          }
+        }
+      }
+    None => ()
+  }
+  None
+}
+
+///|
+fn env_or(key : String, default : String) -> String {
+  match @env.get_env_var(key) {
+    Some(v) if !v.is_empty() => v
+    _ => default
+  }
+}
+
+///|
+async fn run_step(
+  emit_timing : Bool,
+  label : String,
+  action : async () -> Unit,
+) -> Unit {
+  if emit_timing {
+    let started_ms = @async.now()
+    action()
+    let elapsed_s = (@async.now() - started_ms) / 1000L
+    println("[local-guard] \{label}: \{elapsed_s}s")
+  } else {
+    action()
+  }
+}
+
+///|
+async fn run_inherited(
+  program : String,
+  cmd_args : Array[String],
+  cwd : String,
+  child_env : Map[String, String],
+) -> Unit {
+  let res = @process.run(
+    program,
+    cmd_args,
+    cwd~,
+    extra_env=child_env,
+    inherit_env=false,
+    stdout=Inherit,
+    stderr=Inherit,
+    accepted_exit_code=fn(_) { true },
+  )
+  if res.exit_code != 0 {
+    @env.exit(res.exit_code)
+  }
+}
+
+///|
+async fn run_moon_with_optional_frozen(
+  use_frozen : Bool,
+  fallback_label : String,
+  cmd_args : Array[String],
+  cwd : String,
+  child_env : Map[String, String],
+) -> Unit {
+  if use_frozen {
+    let frozen_args = cmd_args.copy()
+    frozen_args.push("--frozen")
+    let res = @process.run(
+      "moon",
+      frozen_args,
+      cwd~,
+      extra_env=child_env,
+      inherit_env=false,
+      stdout=Inherit,
+      stderr=Inherit,
+      accepted_exit_code=fn(_) { true },
+    )
+    if res.exit_code == 0 {
+      return
+    }
+    @stdio.stderr.text.write(
+      "[local-guard] \{fallback_label}: retry without --frozen\n",
+    )
+  }
+  run_inherited("moon", cmd_args, cwd, child_env)
+}
+
+///|
+fn main {
+  let args = @env.args()
+  let script_args : Array[String] = []
+  for i in 1..<args.length() {
+    script_args.push(args[i])
+  }
+  let repo_root = infer_repo_root()
+  let default_jobs = detect_cpus()
+  let moon_jobs = env_or("MOON_TEST_JOBS", default_jobs)
+  let capture_jobs = env_or("CAPTURE_ENV_INVARIANCE_JOBS", moon_jobs)
+  let strict_parity_jobs = env_or("STRICT_PARITY_JOBS", moon_jobs)
+  let cc_wrapper = "\{repo_root}/scripts/moon_cc_wrapper.sh"
+  let emit_timing = env_or("LOCAL_GUARD_TIMING", "0") == "1"
+  let use_frozen = env_or("LOCAL_GUARD_FROZEN", "1") == "1"
+  let sanitize_dot_env = env_or("LOCAL_GUARD_SANITIZE_DOT_ENV", "1") == "1"
+  let suppress_cc_warn = env_or("LOCAL_GUARD_SUPPRESS_CLANG_EXIT_WARNING", "1") ==
+    "1"
+  let raw_env = @env.get_env_vars()
+  let child_env : Map[String, String] = Map([])
+  for k, v in raw_env {
+    if sanitize_dot_env &&
+      k.has_prefix("DOT_") &&
+      k != "DOT_WRITE_PARITY_ARTIFACTS" {
+      continue
+    }
+    child_env[k] = v
+  }
+  let moon_cc_unset = match child_env.get("MOON_CC") {
+    Some(v) if !v.is_empty() => false
+    _ => true
+  }
+  if suppress_cc_warn && moon_cc_unset && @fs.exists(cc_wrapper) {
+    let host_cc = match find_in_path("clang") {
+      Some(p) => Some(p)
+      None => find_in_path("cc")
+    }
+    let host_ar = find_in_path("ar")
+    match host_cc {
+      Some(cc) => {
+        child_env["MOON_CC"] = cc_wrapper
+        child_env["MOON_CC_REAL"] = cc
+        let moon_ar_unset = match child_env.get("MOON_AR") {
+          Some(v) if !v.is_empty() => false
+          _ => true
+        }
+        if moon_ar_unset {
+          match host_ar {
+            Some(ar) => child_env["MOON_AR"] = ar
+            None => ()
+          }
+        }
+      }
+      None => ()
+    }
+  }
+  run_step(emit_timing, "moon test", async fn() {
+    let cmd : Array[String] = [
+      "test", "--target", "native", "--release", "--deny-warn", "-j", moon_jobs,
+    ]
+    for a in script_args {
+      cmd.push(a)
+    }
+    run_moon_with_optional_frozen(
+      use_frozen, "moon test fallback", cmd, repo_root, child_env,
+    )
+  })
+  run_step(emit_timing, "check snapshot inputs", async fn() {
+    run_inherited(
+      "moon",
+      ["run", "scripts/check_snapshot_input_candidates.mbtx"],
+      repo_root,
+      child_env,
+    )
+  })
+  run_step(emit_timing, "check strict parity lists", async fn() {
+    run_inherited(
+      "moon",
+      ["run", "scripts/check_strict_parity_case_lists.mbtx"],
+      repo_root,
+      child_env,
+    )
+  })
+  run_step(emit_timing, "moon build dot", async fn() {
+    run_moon_with_optional_frozen(
+      use_frozen,
+      "moon build fallback",
+      [
+        "build", "cli/cmd/dot", "--target", "native", "--release", "-j", moon_jobs,
+      ],
+      repo_root,
+      child_env,
+    )
+  })
+  let dot_bin = "_build/native/release/build/moonbit-community/graphviz-cli/cmd/dot/dot.exe"
+  run_step(emit_timing, "check strict parity", async fn() {
+    run_inherited(
+      "moon",
+      [
+        "run", "scripts/check_strict_parity.mbtx", "--", "--dot-bin", dot_bin, "--formats",
+        "dot", "xdot", "svg", "--jobs", strict_parity_jobs,
+      ],
+      repo_root,
+      child_env,
+    )
+  })
+  run_step(emit_timing, "capture env invariance", async fn() {
+    run_inherited(
+      "moon",
+      [
+        "run", "scripts/check_capture_env_invariance.mbtx", "--", "--dot-bin", dot_bin,
+        "--formats", "dot", "xdot", "svg", "--jobs", capture_jobs, "--cases-file",
+        "tests/capture_env_invariant_cases.txt",
+      ],
+      repo_root,
+      child_env,
+    )
+  })
+}

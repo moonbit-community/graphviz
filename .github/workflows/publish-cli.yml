@@ -31,7 +31,7 @@ jobs:
           moon version --all
           moon update
           moon check --target native --deny-warn
-          scripts/run_moon_test_full.sh
+          moon run scripts/run_moon_test_full.mbtx
           moon -C cli package --list
       - name: Publish CLI
         if: github.event_name == 'workflow_dispatch'

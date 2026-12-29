@@ -4,7 +4,7 @@
 
 ///|
 /// Keep the snapshot input candidate list in this file because
-/// `check_snapshot_input_candidates.py` parses `snapshot_test.mbt` directly.
+/// `check_snapshot_input_candidates.mbtx` parses `snapshot_test.mbt` directly.
 
 ///|
 async fn snapshot_input_path(case_name : String) -> String {
