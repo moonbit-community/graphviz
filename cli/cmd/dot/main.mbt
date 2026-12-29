@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: EPL-2.0
 
 ///|
-async fn main {
+fn main {
   let args = @env.args()
   if args.length() == 0 {
     return ()
