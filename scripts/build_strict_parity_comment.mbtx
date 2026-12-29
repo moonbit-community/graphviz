@@ -1,0 +1,294 @@
+----
+import {
+  "moonbitlang/core/env",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/stdio",
+  "moonbitlang/core/json",
+  "moonbitlang/core/string",
+}
+----
+
+// Copyright (c) 2026 International Digital Economy Academy
+// This program is made available under the terms of the Eclipse Public License 2.0.
+// SPDX-License-Identifier: EPL-2.0
+
+///|
+fn usage() -> String {
+  "usage: moon run scripts/build_strict_parity_comment.mbtx -- --report <path> --run-url <url> --artifact-name <name> [--max-list <n>]"
+}
+
+///|
+fn build_missing_report_comment(
+  report_path : String,
+  run_url : String,
+) -> String {
+  let lines : Array[String] = [
+    "<!-- strict-parity-report -->",
+    "### Strict Parity Report",
+    "",
+    "⚠️ strict parity report file is missing.",
+    "",
+    "- expected report: `\{report_path}`",
+    "- run: \{run_url}",
+    "",
+    "The job likely failed before the full parity step finished.",
+    "",
+  ]
+  lines.join("\n")
+}
+
+///|
+fn json_str(obj : Map[String, Json], key : String, default : String) -> String {
+  match obj.get(key) {
+    Some(String(s)) => s
+    _ => default
+  }
+}
+
+///|
+fn json_int(obj : Map[String, Json], key : String, default : Int32) -> Int32 {
+  match obj.get(key) {
+    Some(Number(n, ..)) => n.to_int()
+    _ => default
+  }
+}
+
+///|
+fn json_bool(obj : Map[String, Json], key : String) -> Bool {
+  match obj.get(key) {
+    Some(True) => true
+    _ => false
+  }
+}
+
+///|
+fn json_to_display(v : Json) -> String {
+  match v {
+    String(s) => s
+    Number(n, repr~) =>
+      match repr {
+        Some(r) => r
+        None => n.to_string()
+      }
+    True => "true"
+    False => "false"
+    Null => "null"
+    _ => v.stringify()
+  }
+}
+
+///|
+async fn build_comment(
+  report_path : String,
+  run_url : String,
+  artifact_name : String,
+  max_list : Int32,
+) -> String {
+  if !@fs.exists(report_path) {
+    return build_missing_report_comment(report_path, run_url)
+  }
+  let raw = @fs.read_text(report_path)
+  let parsed = @json.parse(raw)
+  let data : Map[String, Json] = match parsed {
+    Object(m) => m
+    _ => fail("report JSON root must be an object")
+  }
+  let results : Array[Json] = match data.get("results") {
+    Some(Array(arr)) => arr
+    _ => []
+  }
+  let had_mismatch = json_bool(data, "had_mismatch")
+  let title = if had_mismatch {
+    "❌ Strict Parity Failed"
+  } else {
+    "✅ Strict Parity Passed"
+  }
+  let lines : Array[String] = [
+    "<!-- strict-parity-report -->", "### Strict Parity Report", "", title, "", "| Format | Total | Mismatches |",
+    "| --- | ---: | ---: |",
+  ]
+  for entry_json in results {
+    match entry_json {
+      Object(entry) => {
+        let fmt = json_str(entry, "format", "unknown")
+        let total = json_int(entry, "total", 0)
+        let mismatch_count = json_int(entry, "mismatch_count", 0)
+        lines.push("| `\{fmt}` | \{total} | \{mismatch_count} |")
+      }
+      _ => ()
+    }
+  }
+  lines.push("")
+  lines.push("- run: \{run_url}")
+  lines.push("- artifact: `\{artifact_name}`")
+  lines.push("")
+  for entry_json in results {
+    match entry_json {
+      Object(entry) => {
+        let mismatch_count = json_int(entry, "mismatch_count", 0)
+        if mismatch_count == 0 {
+          continue
+        }
+        let fmt = json_str(entry, "format", "unknown")
+        let mismatches : Array[String] = []
+        match entry.get("mismatches") {
+          Some(Array(arr)) =>
+            for item in arr {
+              mismatches.push(json_to_display(item))
+            }
+          _ => ()
+        }
+        let diff_paths : Array[String] = []
+        match entry.get("mismatch_artifacts") {
+          Some(Array(arr)) =>
+            for art_json in arr {
+              match art_json {
+                Object(art) =>
+                  match art.get("diff_path") {
+                    Some(Null) | None => ()
+                    Some(v) => diff_paths.push(json_to_display(v))
+                  }
+                _ => ()
+              }
+            }
+          _ => ()
+        }
+        let listed : Array[String] = []
+        for i in 0..<mismatches.length() {
+          if i >= max_list {
+            break
+          }
+          listed.push(mismatches[i])
+        }
+        let hidden_count = if mismatches.length() > listed.length() {
+          mismatches.length() - listed.length()
+        } else {
+          0
+        }
+        lines.push(
+          "<details><summary>\{fmt} mismatches (\{mismatch_count})</summary>",
+        )
+        lines.push("")
+        lines.push("```text")
+        if listed.length() > 0 {
+          lines.push(listed.join(" "))
+        } else {
+          lines.push("(none)")
+        }
+        if hidden_count > 0 {
+          lines.push("... and \{hidden_count} more")
+        }
+        lines.push("```")
+        if diff_paths.length() > 0 {
+          let path_listed : Array[String] = []
+          for i in 0..<diff_paths.length() {
+            if i >= 5 {
+              break
+            }
+            path_listed.push(diff_paths[i])
+          }
+          let hidden_path_count = if diff_paths.length() > path_listed.length() {
+            diff_paths.length() - path_listed.length()
+          } else {
+            0
+          }
+          lines.push("")
+          lines.push("diff files:")
+          lines.push("```text")
+          for p in path_listed {
+            lines.push(p)
+          }
+          if hidden_path_count > 0 {
+            lines.push("... and \{hidden_path_count} more")
+          }
+          lines.push("```")
+        }
+        lines.push("</details>")
+        lines.push("")
+      }
+      _ => ()
+    }
+  }
+  lines.join("\n")
+}
+
+///|
+fn main {
+  let args = @env.args()
+  let mut report : String? = None
+  let mut run_url : String? = None
+  let mut artifact_name : String? = None
+  let mut max_list = 30
+  let mut i = 1
+  while i < args.length() {
+    let arg = args[i]
+    if arg == "-h" || arg == "--help" {
+      println(usage())
+      return
+    } else if arg == "--report" {
+      if i + 1 >= args.length() {
+        @stdio.stderr.text.write("missing value for --report\n")
+        @env.exit(2)
+      }
+      report = Some(args[i + 1])
+      i += 2
+    } else if arg == "--run-url" {
+      if i + 1 >= args.length() {
+        @stdio.stderr.text.write("missing value for --run-url\n")
+        @env.exit(2)
+      }
+      run_url = Some(args[i + 1])
+      i += 2
+    } else if arg == "--artifact-name" {
+      if i + 1 >= args.length() {
+        @stdio.stderr.text.write("missing value for --artifact-name\n")
+        @env.exit(2)
+      }
+      artifact_name = Some(args[i + 1])
+      i += 2
+    } else if arg == "--max-list" {
+      if i + 1 >= args.length() {
+        @stdio.stderr.text.write("missing value for --max-list\n")
+        @env.exit(2)
+      }
+      max_list = @string.parse_int(args[i + 1]) catch {
+        _ => {
+          @stdio.stderr.text.write(
+            "invalid integer for --max-list: \{args[i + 1]}\n",
+          )
+          @env.exit(2)
+        }
+      }
+      i += 2
+    } else {
+      @stdio.stderr.text.write("unknown argument: \{arg}\n\{usage()}\n")
+      @env.exit(2)
+    }
+  }
+  let report_path = match report {
+    Some(v) => v
+    None => {
+      @stdio.stderr.text.write("error: --report is required\n\{usage()}\n")
+      @env.exit(2)
+    }
+  }
+  let url = match run_url {
+    Some(v) => v
+    None => {
+      @stdio.stderr.text.write("error: --run-url is required\n\{usage()}\n")
+      @env.exit(2)
+    }
+  }
+  let artifact = match artifact_name {
+    Some(v) => v
+    None => {
+      @stdio.stderr.text.write(
+        "error: --artifact-name is required\n\{usage()}\n",
+      )
+      @env.exit(2)
+    }
+  }
+  let effective_max = if max_list < 1 { 1 } else { max_list }
+  let comment = build_comment(report_path, url, artifact, effective_max)
+  println(comment)
+}

@@ -1,0 +1,350 @@
+----
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/process",
+  "moonbitlang/core/async/stdio",
+  "moonbitlang/core/env",
+  "moonbitlang/core/path",
+}
+----
+
+// Copyright (c) 2026 International Digital Economy Academy
+// This program is made available under the terms of the Eclipse Public License 2.0.
+// SPDX-License-Identifier: EPL-2.0
+
+///|
+async fn infer_repo_root() -> String {
+  let args = @env.args()
+  if args.length() > 0 {
+    let exe = args[0]
+    match exe.rev_find("/_build/") {
+      Some(idx) => {
+        let script_dir = exe[:idx].to_owned()
+        let parent = @path.Path(script_dir).dirname().to_string()
+        if @fs.exists("\{parent}/moon.work") ||
+          @fs.exists("\{parent}/scripts/run_moon_test_full.mbtx") {
+          return @fs.realpath(parent)
+        }
+      }
+      None => ()
+    }
+  }
+  let cwd = @env.current_dir().unwrap_or(".")
+  @fs.realpath(cwd)
+}
+
+///|
+fn env_raw(key : String) -> String {
+  @env.get_env_var(key).unwrap_or("")
+}
+
+///|
+fn env_or(key : String, default : String) -> String {
+  match @env.get_env_var(key) {
+    Some(v) if !v.is_empty() => v
+    _ => default
+  }
+}
+
+///|
+async fn run_guard_step(
+  emit_timing : Bool,
+  label : String,
+  action : async () -> Unit,
+) -> Unit {
+  if emit_timing {
+    let started_ms = @async.now()
+    action()
+    let elapsed_s = (@async.now() - started_ms) / 1000L
+    println("[local-guard] \{label}: \{elapsed_s}s")
+  } else {
+    action()
+  }
+}
+
+///|
+async fn run_quiet_checked(
+  program : String,
+  cmd_args : Array[String],
+  cwd~ : String? = None,
+  extra_env~ : Map[String, String] = Map([]),
+) -> Unit {
+  let res = match cwd {
+    Some(dir) =>
+      @process.run(
+        program,
+        cmd_args,
+        cwd=dir,
+        extra_env~,
+        inherit_env=true,
+        stdout=Discard,
+        stderr=Inherit,
+        accepted_exit_code=fn(_) { true },
+      )
+    None =>
+      @process.run(
+        program,
+        cmd_args,
+        extra_env~,
+        inherit_env=true,
+        stdout=Discard,
+        stderr=Inherit,
+        accepted_exit_code=fn(_) { true },
+      )
+  }
+  if res.exit_code != 0 {
+    @env.exit(res.exit_code)
+  }
+}
+
+///|
+fn main {
+  let args = @env.args()
+  if args.length() != 1 {
+    @stdio.stderr.text.write(
+      "scripts/run_local_guard.mbtx does not accept positional args\n",
+    )
+    @stdio.stderr.text.write(
+      "Use LOCAL_GUARD_* env vars for tuning, then rerun without args.\n",
+    )
+    @env.exit(2)
+  }
+  let repo_root = infer_repo_root()
+  let guard_cache_dir = "\{repo_root}/_build/local_guard"
+  let worktree_path = "\{guard_cache_dir}/worktree"
+  let guard_cache_key_file = "\{guard_cache_dir}/last_success_key.txt"
+  let emit_timing = env_or("LOCAL_GUARD_TIMING", "0") == "1"
+  let cache_enabled = env_or("LOCAL_GUARD_CACHE", "1") == "1"
+  let force_run = env_or("LOCAL_GUARD_FORCE", "0") == "1"
+  let pristine = env_or("LOCAL_GUARD_PRISTINE", "0") == "1"
+  let submodule_check = env_or("LOCAL_GUARD_SUBMODULE_CHECK", "1") == "1"
+  let guard_started_ms = @async.now()
+  let fp_frozen = env_raw("LOCAL_GUARD_FROZEN")
+  let fp_sub = env_raw("LOCAL_GUARD_SUBMODULE_CHECK")
+  let fp_cc = env_raw("LOCAL_GUARD_SUPPRESS_CLANG_EXIT_WARNING")
+  let fp_san = env_raw("LOCAL_GUARD_SANITIZE_DOT_ENV")
+  let fp_moon = env_raw("MOON_TEST_JOBS")
+  let fp_parity = env_raw("STRICT_PARITY_JOBS")
+  let fp_cap = env_raw("CAPTURE_ENV_INVARIANCE_JOBS")
+  let fp_art = env_raw("DOT_WRITE_PARITY_ARTIFACTS")
+  let guard_env_fingerprint = "frozen=\{fp_frozen}|submodule_check=\{fp_sub}|suppress_cc_warn=\{fp_cc}|sanitize_dot_env=\{fp_san}|moon_jobs=\{fp_moon}|strict_parity_jobs=\{fp_parity}|capture_jobs=\{fp_cap}|write_parity_artifacts=\{fp_art}"
+  let diff_res = @process.run(
+    "git",
+    ["-C", repo_root, "diff", "--quiet", "--", ".", ":(exclude)refs/graphviz"],
+    stdout=Discard,
+    stderr=Inherit,
+    accepted_exit_code=fn(_) { true },
+  )
+  if diff_res.exit_code != 0 {
+    @stdio.stderr.text.write(
+      "unstaged tracked changes detected; stage all intended changes first\n",
+    )
+    @env.exit(1)
+  }
+  let tree_res = @process.run(
+    "git",
+    ["-C", repo_root, "write-tree"],
+    stdout=Collect,
+    stderr=Inherit,
+    accepted_exit_code=code => code == 0,
+  )
+  let tree_hash = tree_res.stdout_text().trim().to_owned()
+  let moon_ver_res = @process.run(
+    "moon",
+    ["--version"],
+    stdout=Collect,
+    stderr=Discard,
+    accepted_exit_code=fn(_) { true },
+  ) catch {
+    _ => fail("failed to run moon --version")
+  }
+  let moon_version = if moon_ver_res.exit_code == 0 {
+    let v = (moon_ver_res.stdout_text() catch { _ => "" }).trim().to_owned()
+    if v.is_empty() {
+      "unknown"
+    } else {
+      v
+    }
+  } else {
+    "unknown"
+  }
+  let guard_cache_key = "\{tree_hash}|\{moon_version}|\{guard_env_fingerprint}"
+  if cache_enabled &&
+    !force_run &&
+    !pristine &&
+    !emit_timing &&
+    @fs.exists(guard_cache_key_file) {
+    let cached_key = @fs.read_text(guard_cache_key_file) catch { _ => "" }
+    if cached_key == guard_cache_key {
+      println(
+        "[local-guard] cache hit (same tree + moon version); skipping rerun",
+      )
+      return
+    }
+  }
+  let commit_res = @process.run(
+    "git",
+    [
+      "-C", repo_root, "commit-tree", tree_hash, "-p", "HEAD", "-m", "local guard snapshot",
+    ],
+    stdout=Collect,
+    stderr=Inherit,
+    accepted_exit_code=code => code == 0,
+  )
+  let guard_commit = commit_res.stdout_text().trim().to_owned()
+  let _ = @process.run(
+    "git",
+    ["-C", repo_root, "worktree", "prune"],
+    stdout=Discard,
+    stderr=Discard,
+    accepted_exit_code=fn(_) { true },
+  )
+  let wt_list_res = @process.run(
+    "git",
+    ["-C", repo_root, "worktree", "list", "--porcelain"],
+    stdout=Collect,
+    stderr=Inherit,
+    accepted_exit_code=code => code == 0,
+  )
+  let mut has_registered_worktree = false
+  for raw_line in wt_list_res.stdout_text().split("\n") {
+    let line = raw_line.trim().to_owned()
+    match line.strip_prefix("worktree ") {
+      Some(p) =>
+        if p.to_owned() == worktree_path {
+          has_registered_worktree = true
+          break
+        }
+      None => ()
+    }
+  }
+  if has_registered_worktree && !@fs.exists("\{worktree_path}/.git") {
+    let _ = @process.run(
+      "git",
+      [
+        "-c", "core.hooksPath=/dev/null", "-C", repo_root, "worktree", "remove",
+        "--force", worktree_path,
+      ],
+      stdout=Discard,
+      stderr=Discard,
+      accepted_exit_code=fn(_) { true },
+    )
+    has_registered_worktree = false
+  }
+  if !has_registered_worktree {
+    @fs.remove(worktree_path, recursive=true, allow_missing=true) catch {
+      _ => ()
+    }
+    @fs.mkdir(guard_cache_dir, recursive=true, allow_existing=true)
+    run_guard_step(emit_timing, "worktree add", async fn() {
+      run_quiet_checked("git", [
+        "-c", "core.hooksPath=/dev/null", "-C", repo_root, "worktree", "add", "--detach",
+        worktree_path, guard_commit,
+      ])
+    })
+  } else {
+    run_guard_step(emit_timing, "worktree reset", async fn() {
+      run_quiet_checked("git", [
+        "-c", "core.hooksPath=/dev/null", "-C", worktree_path, "reset", "--hard",
+        guard_commit,
+      ])
+    })
+    if pristine {
+      run_guard_step(emit_timing, "worktree clean pristine", async fn() {
+        run_quiet_checked("git", [
+          "-c", "core.hooksPath=/dev/null", "-C", worktree_path, "clean", "-ffd",
+        ])
+      })
+    } else {
+      run_guard_step(emit_timing, "worktree clean cached", async fn() {
+        run_quiet_checked("git", [
+          "-c", "core.hooksPath=/dev/null", "-C", worktree_path, "clean", "-ffd",
+          "-e", "_build/", "-e", ".mooncakes/", "-e", "refs/graphviz/",
+        ])
+      })
+    }
+  }
+  let repo_sub = "\{repo_root}/refs/graphviz"
+  let has_ref_sub = @fs.exists("\{repo_sub}/.git") ||
+    (if @fs.exists("\{repo_sub}/objects") {
+      try (@fs.kind("\{repo_sub}/objects") is Directory) catch {
+        _ => false
+      }
+    } else {
+      false
+    })
+  let submodule_args : Array[String] = if has_ref_sub {
+    [
+      "-C", worktree_path, "submodule", "update", "--init", "--reference", repo_sub,
+      "refs/graphviz",
+    ]
+  } else {
+    ["-C", worktree_path, "submodule", "update", "--init", "refs/graphviz"]
+  }
+  let mut should_sync_submodule = true
+  if submodule_check {
+    let exp_res = @process.run(
+      "git",
+      ["-C", worktree_path, "rev-parse", "HEAD:refs/graphviz"],
+      stdout=Collect,
+      stderr=Discard,
+      accepted_exit_code=fn(_) { true },
+    )
+    let expected_sub = if exp_res.exit_code == 0 {
+      (exp_res.stdout_text() catch { _ => "" }).trim().to_owned()
+    } else {
+      ""
+    }
+    let mut current_sub = ""
+    if !expected_sub.is_empty() &&
+      @fs.exists("\{worktree_path}/refs/graphviz/.git") {
+      let cur_res = @process.run(
+        "git",
+        ["-C", "\{worktree_path}/refs/graphviz", "rev-parse", "HEAD"],
+        stdout=Collect,
+        stderr=Discard,
+        accepted_exit_code=fn(_) { true },
+      )
+      if cur_res.exit_code == 0 {
+        current_sub = (cur_res.stdout_text() catch { _ => "" })
+          .trim()
+          .to_owned()
+      }
+    }
+    if !expected_sub.is_empty() && expected_sub == current_sub {
+      should_sync_submodule = false
+    }
+  }
+  if should_sync_submodule {
+    let sub_env : Map[String, String] = Map([("GIT_TERMINAL_PROMPT", "0")])
+    run_guard_step(emit_timing, "submodule update", async fn() {
+      run_quiet_checked("git", submodule_args, extra_env=sub_env)
+    })
+  } else if emit_timing {
+    println("[local-guard] submodule update: 0s (up-to-date)")
+  }
+  run_guard_step(emit_timing, "run moon test full", async fn() {
+    let res = @process.run(
+      "moon",
+      ["run", "scripts/run_moon_test_full.mbtx"],
+      cwd=worktree_path,
+      stdout=Inherit,
+      stderr=Inherit,
+      accepted_exit_code=fn(_) { true },
+    )
+    if res.exit_code != 0 {
+      @env.exit(res.exit_code)
+    }
+  })
+  if emit_timing {
+    let elapsed_s = (@async.now() - guard_started_ms) / 1000L
+    println("[local-guard] total: \{elapsed_s}s")
+  }
+  @fs.mkdir(guard_cache_dir, recursive=true, allow_existing=true)
+  @fs.write_text(
+    guard_cache_key_file,
+    guard_cache_key,
+    create_mode=CreateOrTruncate,
+  )
+}

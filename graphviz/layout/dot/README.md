@@ -9,10 +9,10 @@ Manual regeneration:
 - `DOT_BIN=/path/to/patched-graphviz-14.1.1/dot bash scripts/generate_font_metrics.sh` (updates `graphviz/text/heuristic/font_metrics/font_metrics.generated.mbt` with text widths + kerning; requires the textspan capture patch and `python3`).
 - `bash scripts/generate_textspan_fixtures_from_xdot.sh` (updates `graphviz/text/heuristic/font_metrics/textspan_overrides.jsonl` from xdot snapshots; requires `python3`).
 - `bash scripts/generate_textspan_fixtures_from_xdot.sh --capture-jsonl /path/to/graphviz-14.1.1-textspan.jsonl` (merges exact textspan metrics captured from the external 14.1.1 reference; captured keys supersede older values).
-- `bash scripts/generate_textspan_overrides.sh` (updates `graphviz/text/heuristic/font_metrics/textspan_overrides.generated.mbt` from `graphviz/text/heuristic/font_metrics/textspan_overrides.jsonl`).
-- `DOT_BIN=refs/graphviz/build/cmd/dot/dot_builtins bash scripts/generate_dot_snapshots.sh` (refreshes `tests/layout/dot/*.gv.dot`; requires Graphviz build or `dot` on PATH).
-- `DOT_BIN=refs/graphviz/build/cmd/dot/dot_builtins bash scripts/generate_xdot_snapshots.sh` (refreshes `tests/render/xdot/*.xdot` from `tests/render/xdot/cases.txt`; requires Graphviz build or `dot` on PATH).
-- `DOT_BIN=refs/graphviz/build/cmd/dot/dot_builtins bash scripts/generate_svg_snapshots.sh` (refreshes `tests/render/svg/*.svg` from `tests/render/svg/cases.txt`; requires Graphviz build or `dot` on PATH).
+- `moon run scripts/generate_textspan_overrides.mbtx` (updates `graphviz/text/heuristic/font_metrics/textspan_overrides.generated.mbt` from `graphviz/text/heuristic/font_metrics/textspan_overrides.jsonl`).
+- `DOT_BIN=refs/graphviz/build/cmd/dot/dot_builtins moon run scripts/generate_dot_snapshots.mbtx` (refreshes `tests/layout/dot/*.gv.dot`; requires Graphviz build or `dot` on PATH).
+- `DOT_BIN=refs/graphviz/build/cmd/dot/dot_builtins moon run scripts/generate_xdot_snapshots.mbtx` (refreshes `tests/render/xdot/*.xdot` from `tests/render/xdot/cases.txt`; requires Graphviz build or `dot` on PATH).
+- `DOT_BIN=refs/graphviz/build/cmd/dot/dot_builtins moon run scripts/generate_svg_snapshots.mbtx` (refreshes `tests/render/svg/*.svg` from `tests/render/svg/cases.txt`; requires Graphviz build or `dot` on PATH).
 
 Graphviz source map (layout/dot parity)
 - Rank assignment / network simplex

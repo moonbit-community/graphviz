@@ -8,7 +8,7 @@ with Graphviz fixtures.
 Run this before landing layout/rendering changes:
 
 ```bash
-scripts/check_strict_parity.py --formats dot xdot svg
+moon run scripts/check_strict_parity.mbtx -- --formats dot xdot svg
 ```
 
 What it enforces:
@@ -24,7 +24,7 @@ What it enforces:
 Run the staged-snapshot guard before committing:
 
 ```bash
-scripts/run_local_guard.sh
+moon run scripts/run_local_guard.mbtx
 ```
 
 This command runs:
@@ -37,7 +37,7 @@ This command runs:
 For quick iteration on known fragile cases:
 
 ```bash
-scripts/check_strict_parity.py --formats dot xdot svg --focus ldbxtried typeshar
+moon run scripts/check_strict_parity.mbtx -- --formats dot xdot svg --focus ldbxtried typeshar
 ```
 
 ## 3) History scan for regressions
@@ -45,7 +45,7 @@ scripts/check_strict_parity.py --formats dot xdot svg --focus ldbxtried typeshar
 To locate where regressions entered a commit chain:
 
 ```bash
-scripts/scan_strict_parity_history.py \
+moon run scripts/scan_strict_parity_history.mbtx -- \
   --good <known-good-commit> \
   --bad <range-end-commit> \
   --formats dot xdot svg
@@ -54,7 +54,7 @@ scripts/scan_strict_parity_history.py \
 Optional fast mode:
 
 ```bash
-scripts/scan_strict_parity_history.py \
+moon run scripts/scan_strict_parity_history.mbtx -- \
   --good <known-good-commit> \
   --bad <range-end-commit> \
   --formats dot xdot svg \
@@ -69,17 +69,17 @@ scripts/scan_strict_parity_history.py \
   - uploads a parity report artifact (mismatch outputs + unified diffs when present)
   - updates a sticky PR comment with per-format mismatch summary and diff file hints
 - `.github/workflows/strict-parity-history.yml` is manual (`workflow_dispatch`)
-  and runs commit-range scans using `scripts/scan_strict_parity_history.py`
+  and runs commit-range scans using `scripts/scan_strict_parity_history.mbtx`
   (uploads JSON/log artifacts and writes a step summary table).
 - `.github/workflows/strict-parity-bisect.yml` is manual (`workflow_dispatch`)
   and finds the first bad commit using
-  `scripts/find_first_strict_parity_regression.py`
+  `scripts/find_first_strict_parity_regression.mbtx`
   (uploads JSON/log artifacts and writes a first-bad summary).
 
 ## 5) First bad commit bisect (local)
 
 ```bash
-scripts/find_first_strict_parity_regression.py \
+moon run scripts/find_first_strict_parity_regression.mbtx -- \
   --good <known-good-commit> \
   --bad <known-bad-commit> \
   --formats dot xdot svg
@@ -88,7 +88,7 @@ scripts/find_first_strict_parity_regression.py \
 Optional fast mode:
 
 ```bash
-scripts/find_first_strict_parity_regression.py \
+moon run scripts/find_first_strict_parity_regression.mbtx -- \
   --good <known-good-commit> \
   --bad <known-bad-commit> \
   --formats dot xdot svg \

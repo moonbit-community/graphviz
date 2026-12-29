@@ -1,0 +1,718 @@
+----
+import {
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/process",
+  "moonbitlang/core/async/stdio",
+  "moonbitlang/core/env",
+  "moonbitlang/core/json",
+  "moonbitlang/core/path",
+  "moonbitlang/core/string",
+}
+----
+
+// Copyright (c) 2026 International Digital Economy Academy
+// This program is made available under the terms of the Eclipse Public License 2.0.
+// SPDX-License-Identifier: EPL-2.0
+
+///|
+fn lex_compare(a : String, b : String) -> Int32 {
+  let n = if a.length() < b.length() { a.length() } else { b.length() }
+  for i in 0..<n {
+    let ca = a.code_unit_at(i).to_int()
+    let cb = b.code_unit_at(i).to_int()
+    if ca != cb {
+      return ca - cb
+    }
+  }
+  a.length() - b.length()
+}
+
+///|
+fn usage() -> String {
+  "usage: moon run scripts/find_first_strict_parity_regression.mbtx -- [--repo-root <path>] --good <commit> --bad <commit> [--formats dot xdot svg] [--focus <case>...] [--focus-file <path>] [--keep-temp] [--report-json <path>]"
+}
+
+///|
+async fn infer_repo_root() -> String {
+  let args = @env.args()
+  if args.length() > 0 {
+    let exe = args[0]
+    match exe.rev_find("/_build/") {
+      Some(idx) => {
+        let script_dir = exe[:idx].to_owned()
+        let parent = @path.Path(script_dir).dirname().to_string()
+        if @fs.exists("\{parent}/moon.work") ||
+          @fs.exists("\{parent}/scripts/check_strict_parity.mbtx") {
+          return @fs.realpath(parent)
+        }
+      }
+      None => ()
+    }
+  }
+  let cwd = @env.current_dir().unwrap_or(".")
+  @fs.realpath(cwd)
+}
+
+///|
+fn resolve_repo_path(repo_root : String, p : String) -> String {
+  if @path.Path(p).is_absolute() {
+    p
+  } else {
+    "\{repo_root}/\{p}"
+  }
+}
+
+///|
+fn dedupe_case_names(names : Array[String]) -> Array[String] {
+  let out : Array[String] = []
+  let seen : Map[String, Bool] = Map([])
+  for name in names {
+    if !seen.contains(name) {
+      seen[name] = true
+      out.push(name)
+    }
+  }
+  out
+}
+
+///|
+async fn load_case_names_deduped(path : String) -> Array[String] {
+  let raw = @fs.read_text(path)
+  let names : Array[String] = []
+  let seen : Map[String, Bool] = Map([])
+  for raw_line in raw.split("\n") {
+    let line = raw_line.trim().to_owned()
+    if line.is_empty() || line.has_prefix("#") {
+      continue
+    }
+    if seen.contains(line) {
+      continue
+    }
+    seen[line] = true
+    names.push(line)
+  }
+  if names.is_empty() {
+    fail("empty case list: \{path}")
+  }
+  names
+}
+
+///|
+async fn resolve_focus_cases(
+  repo_root : String,
+  focus : Array[String],
+  focus_file : String?,
+) -> Array[String]? {
+  let merged : Array[String] = []
+  for f in focus {
+    merged.push(f)
+  }
+  match focus_file {
+    Some(ff) => {
+      let path = resolve_repo_path(repo_root, ff)
+      let loaded = load_case_names_deduped(path)
+      for name in loaded {
+        merged.push(name)
+      }
+    }
+    None => ()
+  }
+  if merged.is_empty() {
+    None
+  } else {
+    Some(dedupe_case_names(merged))
+  }
+}
+
+///|
+async fn dot_package(repo_root : String) -> String {
+  let cli_mod = "\{repo_root}/cli/moon.mod"
+  if @fs.exists(cli_mod) {
+    let kind = @fs.kind(cli_mod) catch { _ => return "src/cmd/dot" }
+    if kind is Regular {
+      return "cli/cmd/dot"
+    }
+  }
+  "src/cmd/dot"
+}
+
+///|
+async fn run_cmd(
+  program : String,
+  cmd_args : Array[String],
+  cwd : String,
+  check~ : Bool = true,
+  extra_env~ : Map[String, String] = Map([]),
+) -> (Int32, String, String) {
+  let res = @process.run(
+    program,
+    cmd_args,
+    cwd~,
+    extra_env~,
+    inherit_env=true,
+    stdout=Collect,
+    stderr=Collect,
+    accepted_exit_code=fn(_) { true },
+  )
+  let out = res.stdout_text() catch { _ => "" }
+  let err = res.stderr_text() catch { _ => "" }
+  if check && res.exit_code != 0 {
+    let joined_args = cmd_args.join(" ")
+    fail("command failed (\{res.exit_code}): \{program} \{joined_args}\n\{err}")
+  }
+  (res.exit_code, out, err)
+}
+
+///|
+async fn submodule_update_args(repo_root : String) -> Array[String] {
+  let repo_submodule = "\{repo_root}/refs/graphviz"
+  let has_git = @fs.exists("\{repo_submodule}/.git")
+  let has_objects = if @fs.exists("\{repo_submodule}/objects") {
+    let kind = @fs.kind("\{repo_submodule}/objects") catch {
+      _ => return ["submodule", "update", "--init", "refs/graphviz"]
+    }
+    kind is Directory
+  } else {
+    false
+  }
+  if has_git || has_objects {
+    [
+      "submodule", "update", "--init", "--reference", repo_submodule, "refs/graphviz",
+    ]
+  } else {
+    ["submodule", "update", "--init", "refs/graphviz"]
+  }
+}
+
+///|
+async fn commit_chain(
+  repo_root : String,
+  good : String,
+  bad : String,
+) -> Array[String] {
+  let (_, rev_good_raw, _) = run_cmd("git", ["rev-parse", good], repo_root)
+  let (_, rev_bad_raw, _) = run_cmd("git", ["rev-parse", bad], repo_root)
+  let rev_good = rev_good_raw.trim().to_owned()
+  let rev_bad = rev_bad_raw.trim().to_owned()
+  let (_, chain_raw, _) = run_cmd(
+    "git",
+    ["rev-list", "--reverse", "--ancestry-path", "\{rev_good}..\{rev_bad}"],
+    repo_root,
+  )
+  let commits : Array[String] = [rev_good]
+  for raw_line in chain_raw.split("\n") {
+    let line = raw_line.trim().to_owned()
+    if !line.is_empty() {
+      commits.push(line)
+    }
+  }
+  commits
+}
+
+///|
+async fn short_hash(repo_root : String, commit : String) -> String {
+  let (_, out, _) = run_cmd("git", ["rev-parse", "--short", commit], repo_root)
+  out.trim().to_owned()
+}
+
+///|
+fn parse_counts(stdout : String) -> Map[String, Int32] {
+  let counts : Map[String, Int32] = Map([])
+  for raw_line in stdout.split("\n") {
+    let line = raw_line.trim().to_owned()
+    if !line.has_prefix("format=") {
+      continue
+    }
+    let parts : Array[String] = []
+    for tok in line.split(" ") {
+      let s = tok.trim().to_owned()
+      if !s.is_empty() {
+        parts.push(s)
+      }
+    }
+    if parts.length() != 3 {
+      continue
+    }
+    let fmt = match parts[0].strip_prefix("format=") {
+      Some(v) => v.to_owned()
+      None => continue
+    }
+    let mismatches_str = match parts[2].strip_prefix("mismatches=") {
+      Some(v) => v.to_owned()
+      None => continue
+    }
+    let n = @string.parse_int(mismatches_str) catch { _ => continue }
+    counts[fmt] = n
+  }
+  counts
+}
+
+///|
+fn counts_summary(
+  formats : Array[String],
+  counts : Map[String, Int32],
+) -> String {
+  let parts : Array[String] = []
+  for fmt in formats {
+    let c = counts.get(fmt).unwrap_or(-1)
+    parts.push("\{fmt}=\{c}")
+  }
+  parts.join(" ")
+}
+
+///|
+async fn parse_checker_report(
+  report_path : String,
+  formats : Array[String],
+  stdout : String,
+) -> (Map[String, Int32], Map[String, Array[String]]) {
+  if @fs.exists(report_path) {
+    let parsed_opt : Json? = Some(@json.parse(@fs.read_text(report_path))) catch {
+      _ => None
+    }
+    match parsed_opt {
+      Some(Object(payload)) =>
+        match payload.get("results") {
+          Some(Array(results)) => {
+            let counts : Map[String, Int32] = Map([])
+            let mismatches_by_format : Map[String, Array[String]] = Map([])
+            for entry_json in results {
+              match entry_json {
+                Object(entry) => {
+                  let fmt = match entry.get("format") {
+                    Some(String(s)) => s
+                    _ => continue
+                  }
+                  let mismatch_count = match entry.get("mismatch_count") {
+                    Some(Number(n, ..)) => n.to_int()
+                    _ => 0
+                  }
+                  let names : Array[String] = []
+                  match entry.get("mismatches") {
+                    Some(Array(arr)) =>
+                      for item in arr {
+                        match item {
+                          String(s) => names.push(s)
+                          _ => ()
+                        }
+                      }
+                    _ => ()
+                  }
+                  counts[fmt] = mismatch_count
+                  mismatches_by_format[fmt] = names
+                }
+                _ => ()
+              }
+            }
+            if !counts.is_empty() {
+              for fmt in formats {
+                if !counts.contains(fmt) {
+                  counts[fmt] = -1
+                }
+                if !mismatches_by_format.contains(fmt) {
+                  mismatches_by_format[fmt] = []
+                }
+              }
+              return (counts, mismatches_by_format)
+            }
+          }
+          _ => ()
+        }
+      _ => ()
+    }
+  }
+  let counts = parse_counts(stdout)
+  let mismatches_by_format : Map[String, Array[String]] = Map([])
+  for fmt in formats {
+    mismatches_by_format[fmt] = []
+  }
+  (counts, mismatches_by_format)
+}
+
+///|
+struct EvalResult {
+  passed : Bool
+  counts : Map[String, Int32]
+  mismatches_by_format : Map[String, Array[String]]
+}
+
+///|
+fn counts_to_json(counts : Map[String, Int32]) -> Json {
+  let keys : Array[String] = []
+  for k, _ in counts {
+    keys.push(k)
+  }
+  keys.sort_by(lex_compare)
+  let obj : Map[String, Json] = Map([])
+  for k in keys {
+    obj[k] = Json::number(counts[k].to_double())
+  }
+  Json::object(obj)
+}
+
+///|
+fn mismatches_to_json(m : Map[String, Array[String]]) -> Json {
+  let keys : Array[String] = []
+  for k, _ in m {
+    keys.push(k)
+  }
+  keys.sort_by(lex_compare)
+  let obj : Map[String, Json] = Map([])
+  for k in keys {
+    let arr : Array[Json] = []
+    for name in m[k] {
+      arr.push(Json::string(name))
+    }
+    obj[k] = Json::array(arr)
+  }
+  Json::object(obj)
+}
+
+///|
+fn eval_entry_json(
+  commit : String,
+  short : String,
+  res : EvalResult,
+  index~ : Int32? = None,
+) -> Json {
+  let obj : Map[String, Json] = Map([])
+  obj["commit"] = Json::string(commit)
+  obj["counts"] = counts_to_json(res.counts)
+  match index {
+    Some(idx) => obj["index"] = Json::number(idx.to_double())
+    None => ()
+  }
+  obj["mismatches_by_format"] = mismatches_to_json(res.mismatches_by_format)
+  obj["passed"] = Json::boolean(res.passed)
+  obj["short"] = Json::string(short)
+  Json::object(obj)
+}
+
+///|
+async fn evaluate_commit(
+  repo_root : String,
+  checker : String,
+  formats : Array[String],
+  focus_cases : Array[String]?,
+  temp_root : String,
+  cache : Map[String, EvalResult],
+  commit : String,
+) -> EvalResult {
+  match cache.get(commit) {
+    Some(r) => return r
+    None => ()
+  }
+  let short = short_hash(repo_root, commit)
+  let worktree = "\{temp_root}/bisect-\{short}"
+  let _ = run_cmd(
+    "git",
+    ["worktree", "add", "--detach", worktree, commit],
+    repo_root,
+  )
+  let eval_res : Result[EvalResult, Error] = try {
+    let sub_args = submodule_update_args(repo_root)
+    let sub_env : Map[String, String] = Map([("GIT_TERMINAL_PROMPT", "0")])
+    let _ = run_cmd("git", sub_args, worktree, extra_env=sub_env)
+    let pkg = dot_package(worktree)
+    let _ = run_cmd("moon", ["build", pkg, "--target", "native"], worktree)
+    let cmd_args : Array[String] = [
+      "run", checker, "--", "--repo-root", worktree, "--formats",
+    ]
+    for fmt in formats {
+      cmd_args.push(fmt)
+    }
+    match focus_cases {
+      Some(fc) => {
+        cmd_args.push("--focus")
+        for c in fc {
+          cmd_args.push(c)
+        }
+      }
+      None => ()
+    }
+    let report_file = "\{worktree}/target/strict-parity/check-report.json"
+    cmd_args.push("--report-json")
+    cmd_args.push(report_file)
+    let (rc, stdout, _) = run_cmd("moon", cmd_args, worktree, check=false)
+    let passed = rc == 0
+    let (counts, mismatches_by_format) = parse_checker_report(
+      report_file, formats, stdout,
+    )
+    Ok({ passed, counts, mismatches_by_format, })
+  } catch {
+    err => Err(err)
+  }
+  let _ = run_cmd(
+    "git",
+    ["worktree", "remove", "--force", worktree],
+    repo_root,
+    check=false,
+  )
+  match eval_res {
+    Ok(r) => {
+      cache[commit] = r
+      r
+    }
+    Err(err) => raise err
+  }
+}
+
+///|
+fn main {
+  let args = @env.args()
+  let mut repo_root_arg : String? = None
+  let mut good_arg : String? = None
+  let mut bad_arg : String? = None
+  let mut formats : Array[String] = ["dot", "xdot", "svg"]
+  let mut focus_cli : Array[String] = []
+  let mut focus_file_arg : String? = None
+  let mut keep_temp = false
+  let mut report_json_arg : String? = None
+  let mut i = 1
+  while i < args.length() {
+    let arg = args[i]
+    if arg == "-h" || arg == "--help" {
+      println(usage())
+      return
+    } else if arg == "--repo-root" {
+      if i + 1 >= args.length() {
+        @stdio.stderr.text.write("missing value for --repo-root\n")
+        @env.exit(2)
+      }
+      repo_root_arg = Some(args[i + 1])
+      i += 2
+    } else if arg == "--good" {
+      if i + 1 >= args.length() {
+        @stdio.stderr.text.write("missing value for --good\n")
+        @env.exit(2)
+      }
+      good_arg = Some(args[i + 1])
+      i += 2
+    } else if arg == "--bad" {
+      if i + 1 >= args.length() {
+        @stdio.stderr.text.write("missing value for --bad\n")
+        @env.exit(2)
+      }
+      bad_arg = Some(args[i + 1])
+      i += 2
+    } else if arg == "--focus-file" {
+      if i + 1 >= args.length() {
+        @stdio.stderr.text.write("missing value for --focus-file\n")
+        @env.exit(2)
+      }
+      focus_file_arg = Some(args[i + 1])
+      i += 2
+    } else if arg == "--keep-temp" {
+      keep_temp = true
+      i += 1
+    } else if arg == "--report-json" {
+      if i + 1 >= args.length() {
+        @stdio.stderr.text.write("missing value for --report-json\n")
+        @env.exit(2)
+      }
+      report_json_arg = Some(args[i + 1])
+      i += 2
+    } else if arg == "--formats" {
+      let vals : Array[String] = []
+      i += 1
+      while i < args.length() && !args[i].has_prefix("-") {
+        let f = args[i]
+        if f != "dot" && f != "xdot" && f != "svg" {
+          @stdio.stderr.text.write("invalid format: \{f}\n")
+          @env.exit(2)
+        }
+        vals.push(f)
+        i += 1
+      }
+      if vals.is_empty() {
+        @stdio.stderr.text.write(
+          "error: --formats requires at least one format\n",
+        )
+        @env.exit(2)
+      }
+      formats = vals
+    } else if arg == "--focus" {
+      let vals : Array[String] = []
+      i += 1
+      while i < args.length() && !args[i].has_prefix("-") {
+        vals.push(args[i])
+        i += 1
+      }
+      if vals.is_empty() {
+        @stdio.stderr.text.write("error: --focus requires at least one case\n")
+        @env.exit(2)
+      }
+      focus_cli = vals
+    } else {
+      @stdio.stderr.text.write("unknown argument: \{arg}\n\{usage()}\n")
+      @env.exit(2)
+    }
+  }
+  let good = match good_arg {
+    Some(v) => v
+    None => {
+      @stdio.stderr.text.write("error: --good is required\n\{usage()}\n")
+      @env.exit(2)
+    }
+  }
+  let bad = match bad_arg {
+    Some(v) => v
+    None => {
+      @stdio.stderr.text.write("error: --bad is required\n\{usage()}\n")
+      @env.exit(2)
+    }
+  }
+  let repo_root = match repo_root_arg {
+    Some(r) => @fs.realpath(r)
+    None => infer_repo_root()
+  }
+  let checker = "\{repo_root}/scripts/check_strict_parity.mbtx"
+  if !@fs.exists(checker) {
+    fail("strict parity checker not found: \{checker}")
+  }
+  let focus_cases = resolve_focus_cases(repo_root, focus_cli, focus_file_arg)
+  let chain = commit_chain(repo_root, good, bad)
+  if chain.length() < 2 {
+    fail("good and bad resolve to the same commit")
+  }
+  let temp_root = @fs.tmpdir(prefix="strict_parity_bisect.")
+  println("bisect temp dir: \{temp_root}")
+  let sorted_focus : Array[String] = match focus_cases {
+    Some(fc) => {
+      let copy = fc.copy()
+      copy.sort_by(lex_compare)
+      copy
+    }
+    None => []
+  }
+  let focus_json : Array[Json] = []
+  for c in sorted_focus {
+    focus_json.push(Json::string(c))
+  }
+  let formats_json : Array[Json] = []
+  for f in formats {
+    formats_json.push(Json::string(f))
+  }
+  let mut good_result_json : Json = Json::null()
+  let mut bad_result_json : Json = Json::null()
+  let probes_json : Array[Json] = []
+  let mut first_bad_json : Json = Json::null()
+  let mut last_good_json : Json = Json::null()
+  let mut error_msg : String? = None
+  let mut exit_code = 0
+  let cache : Map[String, EvalResult] = Map([])
+  let run_result : Result[Unit, Error] = try {
+    let good_commit = chain[0]
+    let bad_commit = chain[chain.length() - 1]
+    let good_short = short_hash(repo_root, good_commit)
+    let bad_short = short_hash(repo_root, bad_commit)
+    let good_eval = evaluate_commit(
+      repo_root, checker, formats, focus_cases, temp_root, cache, good_commit,
+    )
+    let bad_eval = evaluate_commit(
+      repo_root, checker, formats, focus_cases, temp_root, cache, bad_commit,
+    )
+    good_result_json = eval_entry_json(good_commit, good_short, good_eval)
+    bad_result_json = eval_entry_json(bad_commit, bad_short, bad_eval)
+    let good_status = if good_eval.passed { "PASS" } else { "FAIL" }
+    let bad_status = if bad_eval.passed { "PASS" } else { "FAIL" }
+    println(
+      "\{good_short} \{good_status} \{counts_summary(formats, good_eval.counts)}",
+    )
+    println(
+      "\{bad_short} \{bad_status} \{counts_summary(formats, bad_eval.counts)}",
+    )
+    if !good_eval.passed {
+      fail("known-good commit does not pass strict parity")
+    }
+    if bad_eval.passed {
+      fail("known-bad commit does not fail strict parity")
+    }
+    let mut low = 0
+    let mut high = chain.length() - 1
+    let mut probes = 0
+    while high - low > 1 {
+      let mid = (low + high) / 2
+      let commit = chain[mid]
+      let short = short_hash(repo_root, commit)
+      let res = evaluate_commit(
+        repo_root, checker, formats, focus_cases, temp_root, cache, commit,
+      )
+      probes += 1
+      let status = if res.passed { "PASS" } else { "FAIL" }
+      println(
+        "probe \{probes}: \{short} \{status} \{counts_summary(formats, res.counts)}",
+      )
+      probes_json.push(eval_entry_json(commit, short, res, index=Some(probes)))
+      if res.passed {
+        low = mid
+      } else {
+        high = mid
+      }
+    }
+    let first_bad = chain[high]
+    let first_bad_short = short_hash(repo_root, first_bad)
+    let prev_good = chain[high - 1]
+    let prev_good_short = short_hash(repo_root, prev_good)
+    let fb_obj : Map[String, Json] = Map([
+      ("commit", Json::string(first_bad)),
+      ("short", Json::string(first_bad_short)),
+    ])
+    let lg_obj : Map[String, Json] = Map([
+      ("commit", Json::string(prev_good)),
+      ("short", Json::string(prev_good_short)),
+    ])
+    first_bad_json = Json::object(fb_obj)
+    last_good_json = Json::object(lg_obj)
+    println("first bad commit: \{first_bad_short} (\{first_bad})")
+    println("last good commit:  \{prev_good_short} (\{prev_good})")
+    Ok(())
+  } catch {
+    err => Err(err)
+  }
+  match run_result {
+    Ok(_) => ()
+    Err(err) => {
+      exit_code = 1
+      let msg = err.to_string()
+      error_msg = Some(msg)
+      @stdio.stderr.text.write("error: \{msg}\n")
+    }
+  }
+  if keep_temp {
+    println("kept temp dir: \{temp_root}")
+  } else {
+    @fs.remove(temp_root, recursive=true, allow_missing=true) catch {
+      _ => ()
+    }
+  }
+  match report_json_arg {
+    Some(rp) => {
+      let report_path = resolve_repo_path(repo_root, rp)
+      let parent = @path.Path(report_path).dirname().to_string()
+      @fs.mkdir(parent, recursive=true, allow_existing=true)
+      let report : Map[String, Json] = Map([])
+      report["bad"] = Json::string(bad)
+      report["bad_result"] = bad_result_json
+      match error_msg {
+        Some(msg) => report["error"] = Json::string(msg)
+        None => ()
+      }
+      report["exit_code"] = Json::number(exit_code.to_double())
+      report["first_bad"] = first_bad_json
+      report["focus_cases"] = Json::array(focus_json)
+      report["formats"] = Json::array(formats_json)
+      report["good"] = Json::string(good)
+      report["good_result"] = good_result_json
+      report["last_good"] = last_good_json
+      report["probes"] = Json::array(probes_json)
+      report["repo_root"] = Json::string(repo_root)
+      let json_text = Json::object(report).stringify(indent=2) + "\n"
+      @fs.write_text(report_path, json_text, create_mode=CreateOrTruncate)
+    }
+    None => ()
+  }
+  if exit_code != 0 {
+    @env.exit(exit_code)
+  }
+}

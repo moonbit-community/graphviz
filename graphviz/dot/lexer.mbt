@@ -147,11 +147,7 @@ fn is_id_byte(ch : Byte) -> Bool {
 
 ///|
 fn decode_bytes(view : BytesView) -> String {
-  try @utf8.decode(view) catch {
-    _ => view.to_string()
-  } noraise {
-    text => text
-  }
+  @utf8.decode_lossy(view)
 }
 
 ///|

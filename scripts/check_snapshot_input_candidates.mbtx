@@ -1,0 +1,292 @@
+----
+import {
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/stdio",
+  "moonbitlang/core/env",
+  "moonbitlang/core/path",
+}
+----
+
+// Copyright (c) 2026 International Digital Economy Academy
+// This program is made available under the terms of the Eclipse Public License 2.0.
+// SPDX-License-Identifier: EPL-2.0
+
+///|
+fn normalize_candidate_template(candidate : String) -> String {
+  candidate
+  .replace(old="${case_name}", new="{case}")
+  .replace(old="${case}", new="{case}")
+  .replace(old="\\{case_name}", new="{case}")
+  .replace(old="{case_name}", new="{case}")
+  .replace(old="\\{case}", new="{case}")
+}
+
+///|
+fn lex_compare(a : String, b : String) -> Int32 {
+  let n = if a.length() < b.length() { a.length() } else { b.length() }
+  for i in 0..<n {
+    let ca = a.code_unit_at(i).to_int()
+    let cb = b.code_unit_at(i).to_int()
+    if ca != cb {
+      return ca - cb
+    }
+  }
+  a.length() - b.length()
+}
+
+///|
+fn usage() -> String {
+  "usage: moon run scripts/check_snapshot_input_candidates.mbtx -- [--repo-root <path>]"
+}
+
+///|
+async fn infer_repo_root() -> String {
+  let args = @env.args()
+  if args.length() > 0 {
+    let exe = args[0]
+    match exe.rev_find("/_build/") {
+      Some(idx) => {
+        let script_dir = exe[:idx].to_owned()
+        let parent = @path.Path(script_dir).dirname().to_string()
+        if @fs.exists("\{parent}/moon.work") ||
+          @fs.exists("\{parent}/scripts/snapshot_inputs.mbtx") {
+          return @fs.realpath(parent)
+        }
+      }
+      None => ()
+    }
+  }
+  let cwd = @env.current_dir().unwrap_or(".")
+  @fs.realpath(cwd)
+}
+
+///|
+fn scan_quoted_strings_on_line(
+  line : String,
+  items : Array[String],
+) -> Bool raise {
+  let chars = line.to_array()
+  let mut idx = 0
+  while idx < chars.length() {
+    let ch = chars[idx]
+    if ch == ' ' || ch == '\t' || ch == '\r' || ch == ',' {
+      idx += 1
+      continue
+    }
+    if ch == ']' {
+      return true
+    }
+    if ch == '/' && idx + 1 < chars.length() && chars[idx + 1] == '/' {
+      return false
+    }
+    if ch != '"' {
+      fail("unexpected candidates entry: \{line.trim()}")
+    }
+    idx += 1
+    let buf = StringBuilder()
+    let mut closed = false
+    while idx < chars.length() {
+      let c = chars[idx]
+      if c == '\\' && idx + 1 < chars.length() {
+        let next = chars[idx + 1]
+        if next == '"' || next == '\\' {
+          buf.write_char(next)
+          idx += 2
+          continue
+        }
+      }
+      if c == '"' {
+        closed = true
+        idx += 1
+        break
+      }
+      buf.write_char(c)
+      idx += 1
+    }
+    if !closed {
+      fail("unterminated string literal in candidates list: \{line.trim()}")
+    }
+    items.push(normalize_candidate_template(buf.to_string()))
+  }
+  false
+}
+
+///|
+async fn parse_mbt_string_array(
+  path : String,
+  header_snippet : String,
+) -> Array[String] {
+  let raw = @fs.read_text(path)
+  let mut in_block = false
+  let items : Array[String] = []
+  for raw_line in raw.split("\n") {
+    let line = raw_line.to_owned()
+    if !in_block {
+      if line.contains(header_snippet) {
+        in_block = true
+      }
+      continue
+    }
+    let done = scan_quoted_strings_on_line(line, items) catch {
+      err => fail("\{path}: \{err}")
+    }
+    if done {
+      if items.is_empty() {
+        fail("\{path}: empty candidates list")
+      }
+      return items
+    }
+  }
+  fail("\{path}: missing or unterminated candidates list (\{header_snippet})")
+}
+
+///|
+async fn ensure_file_contains(path : String, snippet : String) -> Unit {
+  let content = @fs.read_text(path)
+  if !content.contains(snippet) {
+    fail("\{path}: missing required snippet: \{snippet}")
+  }
+}
+
+///|
+fn format_mismatch(
+  reference : Array[String],
+  current : Array[String],
+) -> String {
+  let ref_set : Map[String, Bool] = Map([])
+  for r in reference {
+    ref_set[r] = true
+  }
+  let cur_set : Map[String, Bool] = Map([])
+  for c in current {
+    cur_set[c] = true
+  }
+  let missing : Array[String] = []
+  for r in reference {
+    if !cur_set.contains(r) {
+      missing.push(r)
+    }
+  }
+  missing.sort_by(lex_compare)
+  let extra : Array[String] = []
+  for c in current {
+    if !ref_set.contains(c) {
+      extra.push(c)
+    }
+  }
+  extra.sort_by(lex_compare)
+  let parts : Array[String] = []
+  if !missing.is_empty() {
+    let joined = missing.join(",")
+    parts.push("missing=\{joined}")
+  }
+  if !extra.is_empty() {
+    let joined = extra.join(",")
+    parts.push("extra=\{joined}")
+  }
+  if parts.is_empty() && reference.length() == current.length() {
+    for idx in 0..<reference.length() {
+      if reference[idx] != current[idx] {
+        parts.push(
+          "order_diff@index=\{idx}: expected=\{reference[idx]} actual=\{current[idx]}",
+        )
+        break
+      }
+    }
+  }
+  if parts.is_empty() {
+    parts.push(
+      "length_diff expected=\{reference.length()} actual=\{current.length()}",
+    )
+  }
+  parts.join("; ")
+}
+
+///|
+fn main {
+  let args = @env.args()
+  let mut repo_root_arg : String? = None
+  let mut i = 1
+  while i < args.length() {
+    let arg = args[i]
+    if arg == "-h" || arg == "--help" {
+      println(usage())
+      return
+    } else if arg == "--repo-root" {
+      if i + 1 >= args.length() {
+        @stdio.stderr.text.write("missing value for --repo-root\n")
+        @env.exit(2)
+      }
+      repo_root_arg = Some(args[i + 1])
+      i += 2
+    } else {
+      @stdio.stderr.text.write("unknown argument: \{arg}\n\{usage()}\n")
+      @env.exit(2)
+    }
+  }
+  let repo_root = match repo_root_arg {
+    Some(r) => @fs.realpath(r)
+    None => infer_repo_root()
+  }
+  let canonical_path = "\{repo_root}/scripts/snapshot_inputs.mbtx"
+  let canonical = parse_mbt_string_array(
+    canonical_path, "let input_candidates : Array[String] = [",
+  )
+  let snapshot_generators : Array[String] = [
+    "generate_dot_snapshots.mbtx", "generate_xdot_snapshots.mbtx", "generate_svg_renderer_snapshots.mbtx",
+    "generate_svg_snapshots.mbtx",
+  ]
+  for script_name in snapshot_generators {
+    ensure_file_contains(
+      "\{repo_root}/scripts/\{script_name}",
+      "scripts/snapshot_inputs.mbtx",
+    )
+  }
+  let targets : Array[(String, Array[String])] = [
+    (
+      "cli/cli/snapshot_test.mbt:candidates",
+      parse_mbt_string_array(
+        "\{repo_root}/cli/cli/snapshot_test.mbt",
+        "let candidates : Array[String] = [",
+      ),
+    ),
+    (
+      "scripts/check_strict_parity.mbtx:input_candidates",
+      parse_mbt_string_array(
+        "\{repo_root}/scripts/check_strict_parity.mbtx",
+        "let input_candidates : Array[String] = [",
+      ),
+    ),
+    (
+      "scripts/check_capture_env_invariance.mbtx:input_candidates",
+      parse_mbt_string_array(
+        "\{repo_root}/scripts/check_capture_env_invariance.mbtx",
+        "let input_candidates : Array[String] = [",
+      ),
+    ),
+    (
+      "scripts/check_strict_parity_case_lists.mbtx:input_candidates",
+      parse_mbt_string_array(
+        "\{repo_root}/scripts/check_strict_parity_case_lists.mbtx",
+        "let input_candidates : Array[String] = [",
+      ),
+    ),
+  ]
+  let mismatches : Array[String] = []
+  for target in targets {
+    let (name, current) = target
+    if current != canonical {
+      let detail = format_mismatch(canonical, current)
+      mismatches.push("\{name}: \{detail}")
+    }
+  }
+  if !mismatches.is_empty() {
+    let details = mismatches.join("\n")
+    fail(
+      "snapshot input candidate lists are out of sync with scripts/snapshot_inputs.mbtx input_candidates:\n\{details}",
+    )
+  }
+  println(
+    "snapshot input candidate lists aligned: canonical_count=\{canonical.length()} targets=\{targets.length()}",
+  )
+}

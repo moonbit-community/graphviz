@@ -90,7 +90,7 @@ moon test --target native --release --deny-warn
 Before pushing a no-regression milestone, run the full local guard:
 
 ```bash
-scripts/run_local_guard.sh
+moon run scripts/run_local_guard.mbtx
 ```
 
 That guard covers:
@@ -103,7 +103,7 @@ That guard covers:
 For faster parity iteration on a small focus set:
 
 ```bash
-scripts/check_strict_parity.py --formats dot xdot svg --focus ldbxtried typeshar
+moon run scripts/check_strict_parity.mbtx -- --formats dot xdot svg --focus ldbxtried typeshar
 ```
 
 ## Fixture Policy
@@ -117,10 +117,10 @@ Strict parity fixtures are reference artifacts, not self-generated expectations.
 
 Manual snapshot regeneration helpers include:
 
-- `DOT_BIN=/opt/homebrew/opt/graphviz@14.1.1/bin/dot bash scripts/generate_dot_snapshots.sh`
-- `DOT_BIN=/opt/homebrew/opt/graphviz@14.1.1/bin/dot bash scripts/generate_xdot_snapshots.sh`
-- `DOT_BIN=/opt/homebrew/opt/graphviz@14.1.1/bin/dot bash scripts/generate_svg_snapshots.sh`
-- `DOT_BIN=/opt/homebrew/opt/graphviz@14.1.1/bin/dot bash scripts/generate_svg_renderer_snapshots.sh`
+- `DOT_BIN=/opt/homebrew/opt/graphviz@14.1.1/bin/dot moon run scripts/generate_dot_snapshots.mbtx`
+- `DOT_BIN=/opt/homebrew/opt/graphviz@14.1.1/bin/dot moon run scripts/generate_xdot_snapshots.mbtx`
+- `DOT_BIN=/opt/homebrew/opt/graphviz@14.1.1/bin/dot moon run scripts/generate_svg_snapshots.mbtx`
+- `DOT_BIN=/opt/homebrew/opt/graphviz@14.1.1/bin/dot moon run scripts/generate_svg_renderer_snapshots.mbtx`
 
 These helpers reject missing or non-14.1.1 binaries.
 
